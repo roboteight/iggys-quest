@@ -19,6 +19,8 @@ export interface LevelDef {
   outro: string;
   /** the score that opens the boss arena, if not BOSS_SCORE (the last level is longer) */
   goal?: number;
+  /** drawn in another style than it plays (The Rift plays like the Neon Void but looks like open space) */
+  art?: 'space';
 }
 
 /** Score at which the level's boss arena appears. Defeating the boss finishes the level. */
@@ -28,7 +30,7 @@ export const BOSS_SCORE = 4000;
  *  pour: a ladle of molten metal lobbed onto the floor, which burns for a few seconds. sweep: the hammer swung flat across
  *  the arena, low (jump it) or high (duck under it). volley: aimed shots. spread: a fan. mortar: lobbed shells. stomp: a shockwave, then it kneels (stomp its head).
  *  charge: a lunge forward (back off). ring: shots in every direction, with gaps. rain: shells falling on marked spots. */
-export type BossAttack = 'volley' | 'spread' | 'mortar' | 'stomp' | 'charge' | 'ring' | 'rain' | 'pour' | 'sweep' | 'saw' | 'harpoon' | 'spin' | 'lash';
+export type BossAttack = 'volley' | 'spread' | 'mortar' | 'stomp' | 'charge' | 'ring' | 'rain' | 'pour' | 'sweep' | 'saw' | 'harpoon' | 'spin' | 'lash' | 'drill';
 export interface BossDef {
   name: string;
   blurb: string;
@@ -72,6 +74,30 @@ export const BOSSES: Record<LevelStyle, BossDef> = {
   // the final boss runs its own fight (play.scene.ts, the Reclaimer section); these attacks are only a fallback
   plant: { name: 'The Reclaimer', blurb: 'The scrap plant that eats old robots and melts them down. The machine that took Iggy apart.', hp: 60, speed: 0, attacks: ['mortar', 'volley'], muzzle: [-120, -220] },
 };
+
+/**
+ * The Collector, the Portal Run's boss: a junk-hauler who follows Iggy from world to world gathering materials, and forges
+ * himself a new weapon from each haul. Every time Iggy meets him he's one stage further on (the fifth is his last, and he only
+ * gets tougher after that). `material` is what he gathered, `weapon` what he made of it; `tint` colours his shots.
+ */
+export interface CollectorStage { def: BossDef; suit: string; material: string; weapon: string; tint: number }
+export const COLLECTOR: CollectorStage[] = [
+  { suit: 'Scrap Heap', material: 'scrap and wire', weapon: 'scrap shots and a pipe to ram you with', tint: 0xc0a080,
+    def: { name: 'The Collector', blurb: 'A shambling heap of scrap, cans and tangled wire, who follows Iggy through the portals gathering materials for his upgrades.', hp: 30, speed: 45, attacks: ['volley', 'volley', 'charge', 'stomp'], muzzle: [-40, -120] } },
+  { suit: 'Forge Bound', material: 'iron plate and coal', weapon: 'a furnace in his chest that lobs embers, and a giant claw that grabs you and drags you in', tint: 0xff8a3a,
+    def: { name: 'The Collector', blurb: 'Now Forge Bound: riveted iron plate, a furnace in his chest and a giant claw.', hp: 38, speed: 48, attacks: ['mortar', 'harpoon', 'volley', 'charge', 'stomp'], muzzle: [-20, -130] } },
+  { suit: 'Gear Grinder', material: 'gears and a drill bit', weapon: 'gears he sends rolling along the floor, and a drill arm he lunges at you with', tint: 0xffc24a,
+    def: { name: 'The Collector', blurb: 'Now the Gear Grinder: on tracks, all gears, with a drill for an arm.', hp: 46, speed: 50, attacks: ['drill', 'saw', 'drill', 'saw', 'spread', 'mortar', 'stomp'], muzzle: [-20, -150], shield: 4 } },
+  { suit: 'Portal Harness', material: 'tesla coils and a portal core', weapon: 'lightning rings, a rain of sparks and a jet cannon', tint: 0xffe35a,
+    def: { name: 'The Collector', blurb: 'Now in the Portal Harness: tesla coils crackling, a portal core in his chest and a jet cannon arm.', hp: 54, speed: 52, attacks: ['ring', 'rain', 'spread', 'volley', 'harpoon', 'stomp'], muzzle: [-80, -110], shield: 5 } },
+  { suit: 'The Final Collector', material: 'everything he has gathered', weapon: 'a whirling spray from his portal core, a flame cannon and his claw', tint: 0xff6a2a,
+    def: { name: 'The Collector', blurb: 'The Final Collector: armoured, burning, with his portal core blazing.', hp: 62, speed: 55, attacks: ['spin', 'harpoon', 'saw', 'rain', 'ring', 'mortar', 'stomp'], muzzle: [-90, -120], shield: 6 } },
+];
+/** The Portal Run: how often the run pulls Iggy back to The Rift to fight the Collector (every so many portals), and which
+ *  worlds portals can lead to (the Reclaimer's plant and the Foundry run fights of their own, so they're left out). */
+export const PORTAL_BOSS_EVERY = 5;
+export const PORTAL_SKIP: string[] = ['plant', 'foundry'];
+
 
 export const LEVELS: LevelDef[] = [
   {
@@ -175,4 +201,14 @@ export const LEVELS: LevelDef[] = [
   },
 ];
 
-export const levelById = (id?: string | null): LevelDef => LEVELS.find((l) => l.id === id) ?? LEVELS[0];
+/** The Portal Run's first world: open space between the worlds, where every run begins. It plays like the Neon Void (its
+ *  enemies and hazards) but is drawn as asteroids and stars, and has no boss: its portals lead on to the other worlds. It is
+ *  not one of the story levels. */
+export const RIFT: LevelDef = {
+  id: 'rift', number: 0, name: 'The Rift',
+  blurb: 'Asteroids adrift in open space, between all the worlds. Every Portal Run starts here.',
+  style: 'void', art: 'space', music: 'void', precip: { vx: -24, vy: 14 }, lightning: false, bg: '#03020a',
+  intro: 'Open space, between all the worlds. Portals open on the asteroids here, each to a different world.',
+  outro: '',
+};
+export const levelById = (id?: string | null): LevelDef => (id === RIFT.id ? RIFT : LEVELS.find((l) => l.id === id) ?? LEVELS[0]);

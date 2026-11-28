@@ -57,6 +57,21 @@ import { FocusOnLoad } from './focus-heading';
           <p class="empty">No scores yet today.</p>
         }
       </section>
+      <section class="board" aria-labelledby="h-portal">
+        <h2 id="h-portal">Portal Run</h2>
+        @if (rows('portal').length) {
+          <table>
+            <thead><tr><th scope="col">Place</th><th scope="col">Name</th><th scope="col" class="num">Score</th><th scope="col">Date</th></tr></thead>
+            <tbody>
+              @for (e of rows('portal'); track $index) {
+                <tr><th scope="row">{{ $index + 1 }}</th><td>{{ e.name }}</td><td class="num">{{ e.score }}</td><td>{{ e.date }}</td></tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <p class="empty">No Portal Runs yet.</p>
+        }
+      </section>
       @for (l of levels; track l.id) {
         <section class="board" [attr.aria-labelledby]="'h-' + l.id">
           <h2 [id]="'h-' + l.id">Level {{ l.number }}: {{ l.name }}</h2>

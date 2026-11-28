@@ -6,7 +6,8 @@ import {
   makeRain, makeSky, makeSkyline, makeSmallTextures, suitFor,
 } from './art';
 import { ensureStyle, drawLevelBuilding, makeEnemyTextures, makeFlyerTextures, makeRingTextures, makeWarTextures, makePlatformTextures, ExtraStyle } from './art-levels';
-import { BOSSES, BOSS_SCORE, BossAttack, BossDef, LEVELS, LevelDef, levelById } from './levels';
+import { BOSSES, BOSS_SCORE, BossAttack, BossDef, COLLECTOR, LEVELS, LevelDef, PORTAL_BOSS_EVERY, RIFT, levelById } from './levels';
+import { makeCollectorTextures, makePortalTexture } from './collector';
 import { makeBossShots } from './boss-shots';
 import { makeEnemyRigTextures } from './enemy-rigs';
 import { makeBossRigTextures } from './boss-rigs';
@@ -23,7 +24,7 @@ import { seededRandom } from '../daily';
 export interface HudState {
   level: string;
   goal: number;
-  mode: 'story' | 'endless' | 'time';
+  mode: 'story' | 'endless' | 'time' | 'portal';
   /** whole seconds on the clock (time attack) */
   time: number;
   boss: { name: string; hp: number; max: number; note?: string } | null;
@@ -55,7 +56,10 @@ export interface GameOverState {
   flawless: boolean;
   /** the boss fight ended without Iggy being hit */
   untouched: boolean;
-  mode: 'story' | 'endless' | 'time';
+  mode: 'story' | 'endless' | 'time' | 'portal';
+  /** Portal Run: portals gone through and Collector fights won */
+  portals?: number;
+  collectors?: number;
   /** run time in milliseconds */
   time: number;
   /** the route Iggy took, as x,y pairs every 0.1s (time attack wins only), kept as the ghost */
@@ -201,6 +205,8 @@ interface BossState {
   timer: number; cd: number; attack: BossAttack; stomped: boolean; touchCD: number; said: number;
   /** an attack it follows up with straight after this one (Grandfather Gloom stomps on Iggy once he has reeled him in) */
   next?: BossAttack;
+  /** lunging with the Gear Grinder's drill (the lunge is a charge that hurts at the drill's point) */
+  drilling?: boolean;
   /** the Neon Warden's top spin: seconds of spraying left, the next shot's direction and timer, and the turn on its axis */
   spin?: { t: number; a: number; next: number; turn: number; rate: number; arms: number };
   /** the lunge in progress: where it stops and how fast it goes */
@@ -259,7 +265,20 @@ const LIFE_EVERY = 100;
 const MAX_LIVES = 9;
 /** time attack: how far the road runs before the boss arena, in pixels */
 const TIME_DISTANCE = 8000;
-type Mode = 'story' | 'endless' | 'time';
+type Mode = 'story' | 'endless' | 'time' | 'portal';
+/** what Iggy takes with him through a portal into the next world */
+interface Carry { score: number; breadboards: number; lives: number; rings: number; goldPlate: boolean; gunLevel: number; gunRate: number; power: Record<string, number>; dist: number; unstoppable: boolean; invuln: number }
+/** The Portal Run, kept in the game's registry across the worlds: its seed, portals gone through, Collector fights won, the
+ *  worlds portals can lead to, and what Iggy is carrying (null at the start). */
+export interface PortalRun { seed: number; hop: number; collectors: number; pool: string[]; carry: Carry | null; /** the portal just taken led to the Collector's fight */ boss?: boolean }
+interface Portal { x: number; top: number; dest: string; boss?: boolean; img: Phaser.GameObjects.Image; swirl: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text }
+/** where the first portals stand, and how far apart the next ones are (px of the world) */
+const PORTAL_FIRST = 2600, PORTAL_GAP = 3400;
+/** nothing to collect within this many px of a portal's middle (its doorway is 84 wide, and items are about 30) */
+const PORTAL_CLEAR = 64;
+const PORTAL_KEEP_CLEAR = (k: string) => k === 'bb' || k === 'ring' || k === 'pu';
+/** how far into a world the Collector's arena opens, when it's his turn */
+const COLLECTOR_AT = 2600;
 const DASH_V = 600, DASH_TIME = 0.22, DASH_COOLDOWN = 1.1;
 const POUND_V = 950, POUND_RADIUS = 120;
 const GLIDE_FALL = 110;
@@ -328,11 +347,36 @@ export class PlayScene extends Phaser.Scene {
   private bossWaves: BossWave[] = [];
   private saws: Saw[] = [];
   private harpoons: Harpoon[] = [];
+  /** Portal Run: the run (null outside one), the portals standing in this world, where the next pair goes, and which stage
+   *  of the Collector this world ends with (0 = none) */
+  private portalRun: PortalRun | null = null;
+  private portals: Portal[] = [];
+  private nextPortalX = PORTAL_FIRST;
+  private portalSaid = false;
+  /** pairs of portals put up in this world so far */
+  private pairsPlaced = 0;
+  /** the world ends here (at the Collector's portal): nothing further is built and Iggy can't go past it */
+  private worldEnd: number | null = null;
+  private endWall?: Phaser.GameObjects.Graphics;
+  /** the IMBORING cheat in a Portal Run: the next portal put up is the one to the Collector */
+  private bossPortalNow = false;
+  private warping = false;
+  /** Up was pressed since the last frame (the arrow or W, the d-pad or stick, or Jump on a touch screen) */
+  private upTap = false;
+  private upWas = false;
+  /** the portal Iggy is standing at (to say where it goes once) */
+  private portalAt: Portal | null = null;
+  private collector = 0;
+  private runDist = 0;
+  /** where in this world the Collector's arena opens (measured from where Iggy came in) */
+  private collectorAt = COLLECTOR_AT;
   /** where each of the Kraken's tentacle ends was last frame, and when its next ripple comes */
   private krakenTipY: Record<string, number> = {};
   private krakenRipple = 0;
   /** the Kraken's height in the water (game px, + is lower) and how fast it's changing */
   private krakenRise = 0;
+  /** the Collector's jets of fire, when he fights over water */
+  private jetGlow?: Phaser.GameObjects.Graphics;
   private krakenRiseV = 0;
   /** seconds left of the Kraken's dive: it sinks out of sight while its tentacles slam down from above */
   private krakenDive = 0;
@@ -501,11 +545,14 @@ export class PlayScene extends Phaser.Scene {
     if (levelById(this.registry.get('level')).style === 'dunes') this.load.image('dredger-saw', 'foes/dredger-saw.png'); // its bucket wheel, as a flung saw
     if (levelById(this.registry.get('level')).style === 'locks') this.load.image('kraken-torpedo', 'foes/kraken-torpedo.png'); // what it fires (tools/kraken2-arm.py)
     if (levelById(this.registry.get('level')).style === 'locks') this.load.image('kraken-arm', 'foes/kraken-arm.png'); // the clawed tentacle it thrusts up from below (tools/kraken2-arm.py)
-    if (levelById(this.registry.get('level')).style === 'hollow') this.load.image('gloom-harpoon', 'foes/gloom-harpoon.png'); // the head of his harpoon (tools/gloom-harpoon.py)
+    if (levelById(this.registry.get('level')).style === 'hollow') this.load.image('gloom-harpoon', 'foes/gloom-harpoon.png');
+    // the Portal Run's Collector, one picture per suit (tools/collector-cut.py)
+    if (this.registry.get('mode') === 'portal') for (let n = 1; n <= COLLECTOR.length; n++) this.load.image(`collector-s${n}`, `foes/collector-${n}.png`); // the head of his harpoon (tools/gloom-harpoon.py)
     this.load.image('foe-copycat-down', 'foes/copycat-down.png');
     const style = levelById(this.registry.get('level')).style;
     if (style === 'city') preloadEnforcerRig(this);
     preloadBossSpine(this, style);
+    if (this.registry.get('mode') === 'portal') for (const n of [1, 2, 3, 4, 5] as const) preloadBossSpine(this, `collector${n}`); // (his five suits)
   }
 
   /** The pictures for this level's boss and enemies. */
@@ -541,6 +588,7 @@ export class PlayScene extends Phaser.Scene {
     this.krakenTipY = {};
     this.krakenRise = 0;
     this.krakenRiseV = 0;
+    this.jetGlow = undefined;
     this.krakenDive = 0;
     this.inWater = false;
     this.sliding = false;
@@ -612,7 +660,11 @@ export class PlayScene extends Phaser.Scene {
     const kb = this.input.keyboard!;
     const onDown = (e: KeyboardEvent) => this.down.add(e.code);
     // the cheat code, heard on the whole window so it works wherever focus is
-    const onCheat = (e: KeyboardEvent) => { if (!e.repeat && this.scene.isActive()) this.cheatKey(e.code); };
+    const onCheat = (e: KeyboardEvent) => {
+      if (e.repeat || !this.scene.isActive()) return;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') this.upTap = true; // (Up goes through a portal Iggy is standing at)
+      this.cheatKey(e.code);
+    };
     window.addEventListener('keydown', onCheat, true);
     this.events.once('shutdown', () => window.removeEventListener('keydown', onCheat, true));
     this.events.once('destroy', () => window.removeEventListener('keydown', onCheat, true));
@@ -697,6 +749,7 @@ export class PlayScene extends Phaser.Scene {
     this.sprintDir = 0;
     this.lean = 0;
     this.lastHud = '';
+    this.setUpPortalRun();
     this.nextLightning = 10 + Math.random() * 10;
 
     this.buildBackdrop();
@@ -728,9 +781,17 @@ export class PlayScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(this.level.bg);
     this.cameras.main.scrollX = -20;
     this.emitHud(true);
-    this.banner(`Level ${this.level.number}: ${this.level.name}`);
-    const carried = this.suitIdx > 0 ? ` Iggy is still wearing the ${SUITS[this.suitIdx].name} suit from the last level.` : '';
-    this.announce(`Level ${this.level.number}: ${this.level.name}. ${this.level.blurb}${carried}`);
+    if (this.portalRun) {
+      // a Portal Run names the world, not the story level
+      this.banner(this.level.name);
+      const first = this.portalRun.hop === 0;
+      this.announce(`${first ? 'Portal Run! Run, collect and look out for pairs of portals: stand in front of one and press Up to go through to the world it names. ' : 'Iggy steps out of a portal. '}${this.level.name}. ${this.level.blurb}${this.collector ? ' The Collector is waiting further on in this world.' : ''}`);
+      if (!first) this.arriveMidLevel();
+    } else {
+      this.banner(`Level ${this.level.number}: ${this.level.name}`);
+      const carried = this.suitIdx > 0 ? ` Iggy is still wearing the ${SUITS[this.suitIdx].name} suit from the last level.` : '';
+      this.announce(`Level ${this.level.number}: ${this.level.name}. ${this.level.blurb}${carried}`);
+    }
   }
 
   // ------------------------------------------------------------------ backdrop
@@ -744,6 +805,7 @@ export class PlayScene extends Phaser.Scene {
     makeBossShots(this);
     makeEnemyRigTextures(this, this.level.style); // enemies are drawn and animated in code, then grimed up
     makeBossRigTextures(this, this.level.style); // the bosses are drawn and animated in code
+    if (this.mode === 'portal') { makeCollectorTextures(this); makePortalTexture(this); }
     if (this.level.style === 'city') makeEnforcerRigTextures(this); // Enforcer Nine is the rigged concept-sheet cut-out (falls back to the drawn one)
     const style = this.artStyle();
     let sky: string, layers: [string, number][], fogKey: string, precipKey: string;
@@ -789,7 +851,7 @@ export class PlayScene extends Phaser.Scene {
     this.fog = this.add.tileSprite(0, H - 190, W, 120, fogKey).setOrigin(0).setScrollFactor(0).setDepth(-80).setAlpha(this.reduced ? 0.5 : 0.9);
     this.fore = undefined;
     // foreground parallax frames the top and bottom edges; it is motion that follows the camera, so it is off for reduced motion / high contrast
-    if (!this.reduced && !this.hc) this.fore = this.add.tileSprite(0, 0, W, H, makeForeTexture(this, style)).setOrigin(0).setScrollFactor(0).setDepth(15).setAlpha(0.9);
+    if (!this.reduced && !this.hc && style !== 'space') this.fore = this.add.tileSprite(0, 0, W, H, makeForeTexture(this, style)).setOrigin(0).setScrollFactor(0).setDepth(15).setAlpha(0.9);
     if (!this.reduced) {
       this.rain = this.add.tileSprite(0, 0, W, H, precipKey).setOrigin(0).setScrollFactor(0).setDepth(20);
       this.flash = this.add.rectangle(0, 0, W, H, 0xdde8ff, 0).setOrigin(0).setScrollFactor(0).setDepth(21);
@@ -799,13 +861,13 @@ export class PlayScene extends Phaser.Scene {
   // ------------------------------------------------------------------ world generation
   /** The look the level is drawn in: the Foundry Below (level 14) borrows the Reclamation Plant's. */
   private artStyle() {
-    return this.level.style === 'foundry' ? 'plant' : this.level.style;
+    return this.level.art ?? (this.level.style === 'foundry' ? 'plant' : this.level.style);
   }
 
   /** How hard the level is right here, 0 to 1: it climbs as Iggy runs, and later levels start further up (level 13 at 0.6). */
   private difficulty() {
     const floor = Phaser.Math.Clamp((this.level.number - 1) / 12, 0, 1) * 0.6;
-    return Math.min(1, floor + (1 - floor) * Math.max(0, this.maxX) / 12000);
+    return Math.min(1, floor + (1 - floor) * Math.max(0, this.maxX + this.runDist * 10) / 12000); // (a portal run keeps building)
   }
 
   /** The last four levels (10 to 13) pile on more: 0 before them, 0.25 on level 10, up to 1 on the last. */
@@ -828,7 +890,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private generate() {
-    if (this.arenaX !== null) return; // the boss arena is the end of the road
+    if (this.arenaX !== null || this.worldEnd !== null) return; // the boss arena (or the Collector's portal) is the end of the road
     const lim = this.cameras.main.scrollX + W + 900;
     while (this.nextX < lim) {
       const d = this.difficulty();
@@ -1260,30 +1322,39 @@ export class PlayScene extends Phaser.Scene {
     const top = Phaser.Math.Clamp(400, this.lastTop - 60, this.lastTop + 60);
     this.arenaTop = top;
     this.arenaX = this.nextX + 110;
-    if (this.level.style === 'locks') this.openLockArena(top);
+    if (this.level.style === 'locks' && !this.collector) this.openLockArena(top);
     else this.addBuilding(this.arenaX, top, 1300);
     this.banner('Something big is ahead...');
     this.announce('A boss arena lies ahead. Keep going right.');
   }
 
   private spawnBoss() {
-    if (this.level.style === 'plant') { this.spawnReclaimer(); return; }
-    const def = BOSSES[this.level.style];
-    const sprite = this.add.image(this.camLock! + W - 150, this.arenaTop, `boss-${this.level.style}-a`).setOrigin(0.5, this.level.style === 'city' ? 0.95 : 1).setDepth(8); // Enforcer Nine sits a little lower so its feet meet the roof
-    const hp = Math.round(def.hp * (1 + 0.25 * this.late())); // the last bosses take more beating
+    // in a Portal Run every boss is the Collector (even an arena opened by a cheat), at his next stage
+    if (this.portalRun && !this.collector) this.collector = Math.max(this.portalRun.collectors + 1, Math.floor(this.portalRun.hop / PORTAL_BOSS_EVERY));
+    if (this.level.style === 'plant' && !this.collector) { this.spawnReclaimer(); return; }
+    const stage = COLLECTOR[Math.min(this.collector, COLLECTOR.length) - 1];
+    const def = this.collector ? stage.def : BOSSES[this.level.style];
+    if (this.collector) this.dressCollector(Math.min(this.collector, COLLECTOR.length));
+    const sprite = this.add.image(this.camLock! + W - 150, this.arenaTop, `${this.bossKey()}-a`).setOrigin(0.5, this.level.style === 'city' && !this.collector ? 0.95 : 1).setDepth(8); // Enforcer Nine sits a little lower so its feet meet the roof
+    // the last bosses take more beating; the Collector a little more each time after his last suit
+    const hp = this.collector ? Math.round(def.hp * (1 + 0.2 * Math.max(0, this.collector - COLLECTOR.length))) : Math.round(def.hp * (1 + 0.25 * this.late()));
     this.boss = { def, sprite, hp, max: hp, state: 'intro', timer: 2.2, cd: 1.5, attack: 'volley', stomped: false, touchCD: 0, said: 0 };
-    this.boss.spine = BossSpine.attach(this, sprite, this.level.style);
+    this.boss.spine = BossSpine.attach(this, sprite, this.collector ? `collector${Math.min(this.collector, COLLECTOR.length) as 1 | 2 | 3 | 4 | 5}` : this.level.style);
     if (def.shield) { const sh = def.shield + Math.round(2 * this.late()); this.boss.shield = { hp: sh, max: sh, up: true, t: 0, warned: false }; }
     if (def.locks) { this.boss.locks = def.locks; this.boss.phase = 1; }
     this.bossFx = this.add.graphics().setDepth(8.5);
-    if (this.level.style === 'locks') {
+    if (this.level.style === 'locks' && !this.collector) {
       // there's nothing to stomp from out on the piers: Iggy gets a blaster and plenty of shots
       this.gunLevel = Math.max(1, this.gunLevel);
       this.power.gun = Math.max(this.power.gun, 50);
       this.announce('A blaster with 50 shots. Shoot the Kraken from the piers, and keep moving: the piers sink while you stand on them.');
     }
-    this.banner(`Boss: ${def.name}`);
-    this.announce(def.locks
+    if (!this.collector) this.banner(`Boss: ${def.name}`);
+    if (this.collector) {
+      this.banner(`The Collector: ${stage.suit}`);
+      this.announce(`${def.name}, in his ${stage.suit} suit! ${this.collector === 1 ? COLLECTOR[0].def.blurb : `Since you last met he has gathered ${stage.material} and built himself a new suit. ${def.blurb}`} His weapons: ${stage.weapon}.${this.collector > COLLECTOR.length ? ' He is tougher than ever.' : ''} Shoot him, or stomp on his head when he kneels.${def.shield ? ` His shield breaks after ${def.shield} hits.` : ''}`);
+    }
+    else this.announce(def.locks
       ? `Final boss: ${def.name}. ${def.blurb} Its shield is held up by ${def.locks} golden locks: break the shield with ${this.boss.shield?.max} hits, or a head stomp when it kneels, to smash a lock and hurt it while the shield is down.`
       : `Boss fight: ${def.name}. ${def.blurb} Shoot it, or stomp on its head when it kneels.${def.shield ? ` It has an energy shield: ${def.shield} hits break it, or a head stomp smashes it. It comes back a few seconds later.` : ''}`);
     this.sfx.bossAppear();
@@ -1382,6 +1453,8 @@ export class PlayScene extends Phaser.Scene {
 
   private defeatBoss(b: BossState) {
     b.state = 'dead';
+    this.jetGlow?.destroy(); // (the Collector's jets go out)
+    this.jetGlow = undefined;
     this.bossFx?.clear();
     this.bonus += 1000;
     this.invuln = 10;
@@ -1396,7 +1469,7 @@ export class PlayScene extends Phaser.Scene {
     this.music?.setIntensity(0);
     this.banner(`${b.def.name} destroyed!`);
     this.announce(`${b.def.name} destroyed! Plus 1000 points.`);
-    b.sprite.setTexture(`boss-${this.level.style}-a`).setScale(1);
+    b.sprite.setTexture(`${this.bossKey()}-a`).setScale(1);
     for (let i = 0; i < 6; i++) {
       this.time.delayedCall(i * 260, () => {
         if (!b.sprite.active) return;
@@ -1425,6 +1498,19 @@ export class PlayScene extends Phaser.Scene {
       this.fireworks(30, 4000, 160);
     }
     if (perfect) this.fireworks(22, 1300, 230);
+    if (this.mode === 'portal') {
+      // the run goes on: two portals open in the arena
+      this.bonus += 1500 * this.collector;
+      this.portalRun!.collectors++;
+      this.time.delayedCall(2200, () => {
+        if (this.over) return;
+        this.announce(`Plus ${1500 * this.collector} points for beating the Collector. Two portals have opened in the arena.`);
+        const xs = [this.camLock! + 330, this.camLock! + 600];
+        for (const x of xs) this.clearPortalSpot(x, this.arenaTop, xs);
+        this.placePortals(xs[0], xs[1], this.arenaTop);
+      });
+      return;
+    }
     this.time.delayedCall(flawless ? 9200 : perfect ? 6200 : 2000, () => {
       if (!this.over) this.endRun(true);
     });
@@ -1484,8 +1570,9 @@ export class PlayScene extends Phaser.Scene {
 
   /** A boss's shot picture: the glowing orb, or for the Brass Kraken a torpedo (scaled to about the orb's size). */
   private bossShotImage(x: number, y: number, big = false) {
-    const torp = this.level.style === 'locks' && this.textures.exists('kraken-torpedo');
+    const torp = this.level.style === 'locks' && !this.collector && this.textures.exists('kraken-torpedo');
     const img = this.add.image(x, y, torp ? 'kraken-torpedo' : 'boss-orb').setDepth(9).setScale(torp ? (big ? 0.4 : 0.32) : big ? 1.3 : 1);
+    if (this.collector) img.setTint(COLLECTOR[Math.min(this.collector, COLLECTOR.length) - 1].tint); // (the colour of what he made it from)
     return { img, torp };
   }
 
@@ -1526,7 +1613,44 @@ export class PlayScene extends Phaser.Scene {
       sp.turn += (full - sp.turn) * Math.min(1, edt * 6);
       if (Math.abs(full - sp.turn) < 0.02) { b.spin = undefined; if (b.spine) b.spine.turn = 1; return; }
     }
-    if (b.spine) b.spine.turn = this.reduced ? 1 : Math.cos(sp.turn);
+    if (b.spine) b.spine.turn = 1; // (the drawing stays facing front: turned edge-on it looked flat)
+  }
+
+  /** Over water (an arena in a flooded world), the Collector keeps himself up on jets of fire from under his feet: flames
+   *  licking down at the water, a glow on its surface and steam where they hit. With reduced motion the flames stay put. */
+  private collectorJets(b: BossState, edt: number) {
+    const s = b.sprite, pool = this.pools.find((p) => s.x > p.x0 && s.x < p.x1);
+    if (!pool || b.state === 'dead') { this.jetGlow?.setVisible(false); return; }
+    const feet = s.y - 12; // (his soles: the drawing's feet end a little above his foot line, and lift as he steps)
+    // under each foot: straight down from the hip joints of his rig (or either side of his middle without one)
+    const hips = (['legL', 'legR'] as const).map((k) => b.spine?.point(k, 0, 0)?.x ?? s.x + (k === 'legL' ? -22 : 22));
+    this.jetGlow ??= this.add.graphics().setDepth(7.9);
+    this.jetGlow.setVisible(true).clear();
+    const flick = this.reduced ? 1 : 0.8 + 0.4 * Math.random();
+    for (const x of hips) {
+      // a cone of flame from each foot down to the water, white-hot at the top
+      const len = Math.max(20, pool.surface - feet) * (0.85 + 0.25 * flick) * (b.state === 'charge' ? 1.2 : 1);
+      this.jetGlow.fillStyle(0xff6a1a, 0.55).fillTriangle(x - 9, feet, x + 9, feet, x, feet + len);
+      this.jetGlow.fillStyle(0xffd23a, 0.85).fillTriangle(x - 5, feet, x + 5, feet, x, feet + len * 0.6);
+      this.jetGlow.fillStyle(0xfffbe0, 0.9).fillEllipse(x, feet + 2, 10, 5);
+      this.jetGlow.fillStyle(0xff8a3a, 0.22).fillEllipse(x, pool.surface, 46, 10); // (lighting the water below)
+    }
+    if (!this.reduced && Math.random() < edt * 14) {
+      const x = hips[Math.random() < 0.5 ? 0 : 1] + (Math.random() - 0.5) * 8;
+      const ember = this.add.circle(x, feet + 10, 2 + Math.random() * 2, Math.random() < 0.5 ? 0xffd23a : 0xff7a1a, 0.95).setDepth(7.9);
+      this.tweens.add({ targets: ember, y: pool.surface - 2, alpha: 0, scale: 0.4, duration: 260 + Math.random() * 160, onComplete: () => ember.destroy() });
+      if (Math.random() < 0.3) this.splash(x, pool.surface, 0.3, false); // (steam and spray where the fire meets the water)
+    }
+  }
+
+  /** The Gear Grinder's drill during his lunge: sparks off its point, which hurts Iggy if it reaches him. */
+  private drillPoint(b: BossState, s: Phaser.GameObjects.Image) {
+    // (the point of the drill on his sheet is 90 px right of and 194 px below the arm's shoulder pivot)
+    const facing = this.body.center.x > s.x ? 1 : -1;
+    const tip = b.spine?.point('armR', 90, -194) ?? { x: s.x + facing * 95, y: s.y - 80 };
+    const body = this.body;
+    if (!this.reduced && Math.random() < 0.6) this.debris(tip.x, tip.y, 'spark', 1, 0.7);
+    if (Math.abs(tip.x - body.center.x) < 30 && tip.y > body.top - 12 && tip.y < body.bottom + 12) this.hit('enemy');
   }
 
   /** The end of Grandfather Gloom's cannon right now (where the harpoon leaves and is reeled back to), in game px. */
@@ -1543,7 +1667,7 @@ export class PlayScene extends Phaser.Scene {
     const dir = body.center.x >= tip.x ? 1 : -1;
     const a = Phaser.Math.Clamp(Math.atan2(body.center.y - tip.y, Math.abs(body.center.x - tip.x)), -0.6, 0.6);
     const v = 520 + 140 * tier;
-    const key = this.textures.exists('gloom-harpoon') ? 'gloom-harpoon' : 'boss-orb';
+    const key = this.collector && this.textures.exists('collector-hook') ? 'collector-hook' : this.textures.exists('gloom-harpoon') ? 'gloom-harpoon' : 'boss-orb';
     const vx = dir * Math.cos(a) * v, vy = Math.sin(a) * v;
     // (pointing along its flight: the picture points right, so turned half round when it flies left; origin near the point)
     const img = this.add.image(tip.x, tip.y, key).setDepth(9).setOrigin(0.85, 0.5).setScale(0.36).setRotation(Math.atan2(vy, vx));
@@ -1557,7 +1681,8 @@ export class PlayScene extends Phaser.Scene {
   private updateHarpoons(edt: number) {
     const b = this.boss;
     if (!this.harpoons.length) {
-      if (b?.spine && !(b.state === 'telegraph' && b.attack === 'harpoon')) b.spine.force(null); // (also if the wind-up was cut short)
+      // (Gloom's aim, if the wind-up was cut short; other forced poses, the drill and the spin, are let go by their own attacks)
+      if (b?.spine?.forcedAnim === 'aim' && !(b.state === 'telegraph' && b.attack === 'harpoon')) b.spine.force(null);
       return;
     }
     const body = this.body, camX = this.cameras.main.scrollX;
@@ -1654,7 +1779,8 @@ export class PlayScene extends Phaser.Scene {
       const [lo, hi] = this.bossRange(b);
       const face = px > s.x ? 1 : -1;
       if (b.spin) this.updateSpin(b, edt, face, lo, hi);
-      if (this.level.style === 'locks') this.krakenWater(b, edt);
+      if (this.collector) this.collectorJets(b, edt);
+      if (this.level.style === 'locks' && !this.collector) this.krakenWater(b, edt);
       if (b.state === 'intro') {
         if (b.timer <= 0) b.state = 'walk';
       } else if (b.state === 'walk') {
@@ -1669,8 +1795,9 @@ export class PlayScene extends Phaser.Scene {
         s.y = this.arenaTop + (!this.reduced && want !== 0 ? Math.abs(Math.sin(this.t * 6)) * -3 : 0);
         // the sprite steps (or hovers, or rumbles) while it moves, and breathes between steps
         const style = this.level.style, moving = want !== 0;
-        const wk = moving ? `boss-${style}-w${Math.floor(this.t * 9) % 8}` : `boss-${style}-i${Math.floor(this.t * 3) % 4}`;
-        s.setTexture(this.textures.exists(wk) ? wk : `boss-${style}-a`);
+        const key = this.collector ? 'boss-collector' : `boss-${style}`;
+        const wk = moving ? `${key}-w${Math.floor(this.t * 9) % 8}` : `${key}-i${Math.floor(this.t * 3) % 4}`;
+        s.setTexture(this.textures.exists(wk) ? wk : `${key}-a`);
         b.cd -= edt;
         if (b.cd <= 0) {
           const list = (b.phase === 3 && b.def.phase3) || (b.phase === 2 && b.def.phase2) || b.def.attacks;
@@ -1685,11 +1812,16 @@ export class PlayScene extends Phaser.Scene {
           // later bosses wind up a little quicker (never under half a second for the shots, so there's time to react)
           const tier = this.bossTier();
           b.timer = b.attack === 'stomp' ? 0.9 : b.attack === 'charge' ? 0.85 - 0.15 * tier : b.attack === 'sweep' ? 0.9 : b.attack === 'saw' ? 0.75 : 0.6 - 0.1 * tier;
-          s.setTexture(`boss-${this.level.style}-b`);
+          s.setTexture(`${this.bossKey()}-b`);
           this.sfx.bossCharge(b.attack === 'stomp' || b.attack === 'charge');
           if (b.attack === 'charge') this.sayOnce('ram', `${b.def.name} is rearing back to ram you. Back away!`);
           if (b.attack === 'saw') this.sayOnce('saw', `${b.def.name} is revving its bucket wheel! It flings spinning saw blades along the floor: jump them.`);
           if (b.attack === 'stomp') s.y = this.arenaTop - 14;
+          if (b.attack === 'drill') {
+            b.timer = 0.85 - 0.1 * tier; // (the drill comes up level and spins up)
+            b.spine?.force('drill');
+            this.sayOnce('drill', `${b.def.name} is spinning up his drill arm! He lunges at you with it: jump over him or get out of the way.`);
+          }
           if (b.attack === 'spin') {
             b.timer = 0.9 - 0.1 * tier; // winding up: it starts to turn, faster and faster
             b.spin = { t: 0, a: 0, next: 0, turn: 0, rate: 0, arms: 1 };
@@ -1713,12 +1845,15 @@ export class PlayScene extends Phaser.Scene {
         const to = b.dashTo ?? s.x, step = (b.dashV ?? 400) * edt;
         s.x = Math.abs(to - s.x) <= step ? to : s.x + Math.sign(to - s.x) * step;
         if (!this.reduced && Math.random() < edt * 30) this.dust(s.x - Math.sign(to - s.x) * 40, this.arenaTop, 1, 16, 8, 1);
+        if (b.drilling) this.drillPoint(b, s);
         if (s.x === to) {
           b.state = 'walk';
-          s.setTexture(`boss-${this.level.style}-a`);
+          s.setTexture(`${this.bossKey()}-a`);
           if (!this.reduced) this.cameras.main.shake(120, 0.006);
+          if (b.drilling) { b.drilling = false; b.spine?.force(null); }
         }
       } else if (b.state === 'stagger') {
+        if (b.drilling || b.spine?.forcedAnim === 'drill') { b.drilling = false; b.spine?.force(null); } // (knocked out of his lunge)
         if (b.timer <= 0) {
           b.state = 'walk';
           b.cd = enraged ? 1 : 1.6;
@@ -1842,7 +1977,10 @@ export class PlayScene extends Phaser.Scene {
     if (this.lives <= 2) pool.push('shield', 'shield', 'star');
     const id = pool[Math.floor(Math.random() * pool.length)];
     // (in the Kraken's lock, over the wall and the piers, not over the Kraken)
-    const x = camX + 160 + Math.random() * (this.level.style === 'locks' ? 470 : W - 320);
+    let x = camX + 160 + Math.random() * (this.level.style === 'locks' ? 470 : W - 320);
+    // (never in front of a portal: after the Collector, two stand in the arena)
+    for (let i = 0; i < 8 && this.portals.some((p) => Math.abs(p.x - x) < PORTAL_CLEAR + 8); i++) x = camX + 160 + Math.random() * (W - 320);
+    if (this.portals.some((p) => Math.abs(p.x - x) < PORTAL_CLEAR + 8)) return;
     this.dropItem(x, this.arenaTop - 75, id);
     if (!quiet) this.announce(`${id === 'gun' ? 'A blaster crate' : 'A ' + POWER[id].label.toLowerCase() + ' power-up'} is falling into the arena.`);
   }
@@ -1852,7 +1990,7 @@ export class PlayScene extends Phaser.Scene {
     const mx = s.x + (s.flipX ? -b.def.muzzle[0] : b.def.muzzle[0]);
     const my = s.y + b.def.muzzle[1];
     const px = this.body.center.x, py = this.body.center.y;
-    s.setTexture(`boss-${this.level.style}-a`);
+    s.setTexture(`${this.bossKey()}-a`);
     b.state = 'walk';
     // each boss is harder than the last: quicker between attacks, faster shots, more of them
     const tier = this.bossTier(), more = Math.round(tier * 2), fast = 1 + 0.35 * tier;
@@ -1882,12 +2020,13 @@ export class PlayScene extends Phaser.Scene {
     } else if (b.attack === 'saw') {
       // saw blades flung from the bucket wheel, rolling along the floor at Iggy; enraged, a second one bounces after it
       const d = BossSpine.def('dunes'), k = d?.scale ?? 0.52, sign = s.flipX ? -1 : 1, dir = px > s.x ? 1 : -1;
-      const hx = s.x + (d?.dx ?? 0) + DREDGER_HUB[0] * k * sign;
+      const hx = this.collector ? s.x : s.x + (d?.dx ?? 0) + DREDGER_HUB[0] * k * sign;
       const n = enraged ? 2 : 1;
       for (let i = 0; i < n; i++) {
         this.time.delayedCall(i * 650, () => {
           if (b.state === 'dead' || !s.active) return;
-          const img = this.add.image(hx, this.arenaTop - 42, this.textures.exists('dredger-saw') ? 'dredger-saw' : 'boss-orb').setDepth(9).setDisplaySize(84, 84);
+          const sawKey = this.collector && this.textures.exists('collector-gear') ? 'collector-gear' : this.textures.exists('dredger-saw') ? 'dredger-saw' : 'boss-orb';
+          const img = this.add.image(hx, this.arenaTop - 42, sawKey).setDepth(9).setDisplaySize(84, 84);
           this.saws.push({ img, vx: dir * (300 + 110 * tier), t: 0, hop: i === 1 });
           this.sfx.bossStomp();
           if (!this.reduced) this.cameras.main.shake(120, 0.005);
@@ -1926,13 +2065,15 @@ export class PlayScene extends Phaser.Scene {
       this.bossWaves.push({ img, vx: dir * (380 + 120 * tier), high });
       this.sfx.bossStomp();
       if (!this.reduced) this.cameras.main.shake(160, 0.006);
-    } else if (b.attack === 'charge') {
+    } else if (b.attack === 'charge' || b.attack === 'drill') {
+      b.drilling = b.attack === 'drill';
+      if (b.drilling) this.sfx.dash();
       const [lo, hi] = this.bossRange(b);
       const dir = px > s.x ? 1 : -1;
       b.dashTo = Phaser.Math.Clamp(s.x + dir * (220 + 80 * tier), lo, hi);
       b.dashV = 420 + 220 * tier;
       b.state = 'charge';
-      s.setTexture(`boss-${this.level.style}-b`);
+      s.setTexture(`${this.bossKey()}-b`);
       this.sfx.bossStomp();
       b.cd = Math.max(b.cd, 1.2);
     } else {
@@ -1971,6 +2112,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private bossTier() {
+    if (this.collector) return Phaser.Math.Clamp((this.collector - 1) / (COLLECTOR.length - 1), 0, 1); // (his own climb, stage by stage)
     return Phaser.Math.Clamp((this.level.number - 1) / 11, 0, 1);
   }
 
@@ -3277,6 +3419,19 @@ export class PlayScene extends Phaser.Scene {
   /** The IMBORING cheat: open the boss arena now (whatever the score) and put Iggy at its door, where the boss wakes up. */
   private skipToBoss() {
     if (this.camLock !== null) return; // already at the boss
+    if (this.portalRun && !this.collector) {
+      // a Portal Run's boss is always in The Rift: put up the portal to him just ahead instead
+      this.portals.forEach((p) => { p.img.destroy(); p.swirl.destroy(); p.label.destroy(); });
+      this.portals = [];
+      this.portalAt = null;
+      this.bossPortalNow = true;
+      this.nextPortalX = this.maxX;
+      this.flawlessLost = 'skipped to the boss';
+      this.sfx.suit();
+      this.banner('Straight to the Collector!');
+      this.announce('Cheat code! The portal to the Collector opens just ahead.');
+      return;
+    }
     if (this.arenaX === null) this.openArena();
     if (this.hang) this.releaseHang();
     const x = this.arenaX! + 160, top = this.arenaTop;
@@ -4417,8 +4572,258 @@ export class PlayScene extends Phaser.Scene {
       best = score;
       try { localStorage.setItem(bestKey, String(best)); } catch { /* ignore */ }
     }
-    const state: GameOverState = { level: this.level.id, score, breadboards: this.breadboards, distance: Math.floor(this.maxX / 10), suit: SUITS[this.suitIdx].name, rings: this.rings, best, newBest, perfect: won && this.isPerfect(), flawless: won && this.isFlawless(), untouched: won && !this.bossHurtIggy, mode: this.mode, time: Math.round(this.runTime * 1000), trace: won && this.mode === 'time' ? this.trace : undefined };
+    const state: GameOverState = { level: this.level.id, score, breadboards: this.breadboards, distance: Math.floor(this.maxX / 10), suit: SUITS[this.suitIdx].name, rings: this.rings, best, newBest, perfect: won && this.isPerfect(), flawless: won && this.isFlawless(), untouched: won && !this.bossHurtIggy, mode: this.mode, time: Math.round(this.runTime * 1000), trace: won && this.mode === 'time' ? this.trace : undefined,
+      ...(this.portalRun ? { portals: this.portalRun.hop, collectors: this.portalRun.collectors, distance: this.runDist + Math.floor(this.maxX / 10) } : {}) };
     this.game.events.emit(won ? 'complete' : 'gameover', state);
+  }
+
+  /** Put the Collector in the picture of his suit for this stage (standing and winding up use the one picture; the game moves
+   *  it). Falls back to the drawn stand-in if the picture didn't load. */
+  private dressCollector(n: number) {
+    const src = `collector-s${n}`;
+    if (!this.textures.exists(src)) return;
+    const img = this.textures.get(src).getSourceImage() as HTMLImageElement;
+    for (const k of ['a', 'b', ...Array.from({ length: 8 }, (_, i) => `w${i}`), ...Array.from({ length: 4 }, (_, i) => `i${i}`)]) {
+      if (this.textures.exists(`boss-collector-${k}`)) this.textures.remove(`boss-collector-${k}`);
+    }
+    // (every pose names the same picture; his rig reads walking, winding up or standing from the name)
+    for (const k of ['a', 'b', ...Array.from({ length: 8 }, (_, i) => `w${i}`), ...Array.from({ length: 4 }, (_, i) => `i${i}`)]) this.textures.addImage(`boss-collector-${k}`, img);
+  }
+
+  /** The texture names of the boss in this arena: the Collector's own, or the level's boss. */
+  private bossKey() {
+    return this.collector ? 'boss-collector' : `boss-${this.level.style}`;
+  }
+
+  /** At the start of each world of a Portal Run: carry over what Iggy had, and work out whether the Collector waits here. */
+  private setUpPortalRun() {
+    this.portals.forEach((p) => { p.img.destroy(); p.swirl.destroy(); p.label.destroy(); });
+    this.portals = [];
+    this.portalSaid = false;
+    this.pairsPlaced = 0;
+    this.worldEnd = null;
+    this.endWall = undefined;
+    this.bossPortalNow = false;
+    this.warping = false;
+    this.upTap = false;
+    this.portalAt = null;
+    this.collector = 0;
+    this.runDist = 0;
+    this.nextPortalX = PORTAL_FIRST;
+    this.collectorAt = COLLECTOR_AT;
+    this.portalRun = this.mode === 'portal' ? ((this.registry.get('portalRun') as PortalRun | undefined) ?? null) : null;
+    const run = this.portalRun;
+    if (!run) return;
+    if (this.level.id === RIFT.id) this.nextPortalX = 1100; // (the first pair comes up soon; he can keep running to the next)
+    if (run.hop > 0) this.cameras.main.fadeIn(this.reduced ? 250 : 450, 255, 255, 255); // out of the warp
+    // every few portals, this world ends with the Collector instead of more portals
+    if (run.hop > 0 && (run.boss || run.hop % PORTAL_BOSS_EVERY === 0) && this.level.id === RIFT.id) this.collector = Math.max(run.collectors + 1, Math.floor(run.hop / PORTAL_BOSS_EVERY));
+    const c = run.carry;
+    if (!c) return;
+    this.lives = c.lives;
+    this.rings = c.rings;
+    this.suitIdx = suitFor(c.rings);
+    this.goldPlate = c.goldPlate;
+    this.gunLevel = c.gunLevel;
+    this.gunRate = c.gunRate;
+    this.power = { ...this.power, ...c.power }; // (the golden star, shield, spring and the rest keep their time left)
+    this.unstoppable = c.unstoppable; // (the cheat, if it was on)
+    this.invuln = c.invuln;
+    this.breadboards = c.breadboards;
+    this.bonus = c.score - c.breadboards * 25; // (so the score carries on from where it was)
+    this.runDist = c.dist;
+  }
+
+  /** Two portals on a roof ahead, each leading to a different world (picked by the run's seed), named above it. */
+  private placePortals(x1: number, x2: number, top: number) {
+    const run = this.portalRun!;
+    // every few portals there's no choice: one portal, back to The Rift, where the Collector waits
+    const toBoss = this.bossPortalNow || (run.hop + 1) % PORTAL_BOSS_EVERY === 0;
+    this.bossPortalNow = false;
+    // (each pair in a world leads somewhere new, all from the run's seed)
+    const rng = seededRandom(((run.seed ^ (run.hop * 2654435761)) + this.pairsPlaced++ * 40503) >>> 0 || 1);
+    const others = run.pool.filter((id) => id !== this.level.id);
+    const from = others.length >= 2 ? others : run.pool;
+    const a = from[Math.floor(rng() * from.length)];
+    const rest = from.filter((id) => id !== a);
+    const b = rest.length ? rest[Math.floor(rng() * rest.length)] : a;
+    for (const [x, dest] of (toBoss ? [[(x1 + x2) / 2, RIFT.id]] : [[x1, a], [x2, b]]) as [number, string][]) {
+      const img = this.add.image(x, top + 2, 'portal').setOrigin(0.5, 1).setDepth(7);
+      const swirl = this.add.image(x, top - 60, 'portal-swirl').setDepth(7.1).setAlpha(0.8);
+      const label = this.add.text(x, top - 138, this.portalName(dest, toBoss), { fontFamily: 'system-ui, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffffff', stroke: '#000', strokeThickness: 5, align: 'center', backgroundColor: this.hc ? '#000000' : undefined, padding: { x: 4, y: 2 } }).setOrigin(0.5, 1).setDepth(12);
+      if (!this.reduced) this.tweens.add({ targets: img, scaleX: 1.06, scaleY: 0.97, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      this.portals.push({ x, top, dest, boss: toBoss, img, swirl, label });
+    }
+    this.portalSaid = false;
+  }
+
+  /** The Portal Run each frame: put up the next pair of portals, say where they lead, and go through one Iggy runs into. */
+  private updatePortals(dt: number) {
+    const run = this.portalRun;
+    if (!run || this.over || this.warping) return;
+    // the next pair: on the first wide enough roof past the edge of the screen (not in a world that ends with the Collector)
+    if (!this.collector && !this.portals.length && this.maxX > this.nextPortalX - 900) {
+      const edge = this.cameras.main.scrollX + W + 40;
+      for (const b of this.buildings.filter((r) => r.x > edge && r.w >= 290 && !r.dune && !r.cliff && !r.wind)) {
+        const spots = this.portalSpots(b);
+        if (!spots) continue;
+        this.placePortals(spots[0], spots[1], b.top);
+        this.nextPortalX = b.x + PORTAL_GAP;
+        if (this.portals.length === 1 && this.portals[0].boss) this.endWorldAt(b);
+        break;
+      }
+    }
+    if (!this.reduced) for (const p of this.portals) p.swirl.rotation += dt * 3;
+    const cam = this.cameras.main, body = this.body;
+    if (this.portals.length && !this.portalSaid && this.portals[0].x < cam.scrollX + W - 60) {
+      this.portalSaid = true;
+      const [l, r] = this.portals;
+      this.announce(r ? `Two portals ahead. The first leads to ${levelById(l.dest).name}, the second to ${levelById(r.dest).name}. Stand in front of one and press Up to go through.`
+        : 'A portal ahead, back to The Rift: the Collector is waiting there. Stand in front of it and press Up to go through.');
+    }
+    // standing in front of one: Up goes through it (anyone can walk on past to the other)
+    const pad = this.padState(), touchUp = this.touch.jump;
+    const up = this.upTap || ((pad.up || touchUp) && !this.upWas);
+    this.upWas = pad.up || touchUp;
+    this.upTap = false;
+    const at = this.portals.find((p) => Math.abs(body.center.x - p.x) < 30 && body.bottom > p.top - 20 && body.bottom < p.top + 8) ?? null;
+    if (at !== this.portalAt) {
+      this.portalAt?.label.setText(this.portalName(this.portalAt.dest, this.portalAt.boss)).setColor('#ffffff');
+      this.portalAt = at;
+      if (at) {
+        at.label.setText(`↑ Up to enter\n${this.portalName(at.dest, at.boss).slice(2)}`).setColor('#ffe14a');
+        this.announce(`In front of the portal to ${at.boss ? 'The Rift, where the Collector waits' : levelById(at.dest).name}. Press Up to go through.`);
+      }
+    }
+    if (at && up) this.enterPortal(at);
+    // portals left behind are cleared away
+    this.portals = this.portals.filter((p) => {
+      if (p.x > cam.scrollX - 200 || this.camLock !== null) return true;
+      p.img.destroy(); p.swirl.destroy(); p.label.destroy();
+      return false;
+    });
+  }
+
+  /** Coming through a portal, Iggy steps out of another one partway into the new world (where the run's seed says), on a
+   *  roof with nothing dangerous close by. His score and distance carry on from where they were, a fall puts him back here,
+   *  and the next portals (or the Collector) are measured from here. */
+  private arriveMidLevel() {
+    const run = this.portalRun!;
+    const rng = seededRandom(((run.seed + run.hop * 104729) >>> 0) || 1);
+    const danger = ['pylon', 'wall', 'patrol', 'hazard', 'mine', 'switch', 'foe', 'flyer'];
+    const clear = (b: Building, x: number) => !this.items.some((it) => !it.taken && danger.includes(it.kind) && Math.abs(it.sprite.x - x) < 140 && it.sprite.y > b.top - 220 && it.sprite.y < b.top + 10);
+    // solid ground only: a plain flat roof (no dune slope, conveyor, wind or cliff), with room either side so he can't step off
+    const solid = (b: Building, wide: boolean) => b.w >= (wide ? 320 : 250) && !b.dune && !b.wind && !b.cliff && !b.conveyor;
+    let spot: { b: Building; x: number } | null = null;
+    for (let tries = 0; tries < 5 && !spot; tries++) {
+      const want = 1500 + Math.floor(rng() * 1200) + tries * 700;
+      // lay the world down as far as that (and a bit), then find a roof there
+      this.cameras.main.scrollX = Math.max(this.cameras.main.scrollX, want - 330);
+      this.generate();
+      for (const b of this.buildings) {
+        const wide = tries < 3, edge = wide ? 150 : 110; // (later tries settle for a narrower roof, still well back from its ends)
+        if (b.x + b.w < want || !solid(b, wide)) continue;
+        for (let x = Math.max(b.x + edge, want); x <= b.x + b.w - edge; x += 20) if (clear(b, x)) { spot = { b, x }; break; }
+        if (spot) break;
+      }
+    }
+    if (!spot) { this.cameras.main.scrollX = -20; return; } // (nowhere suitable: he starts at the start)
+    const { b, x } = spot, top = b.top;
+    this.body.reset(x, top - this.body.height / 2 - 2);
+    this.facing = 1;
+    this.cameras.main.scrollX = x - 330;
+    this.checkpoint = { x, top, flag: true };
+    // (the distance and score carry on smoothly: the ground he skipped doesn't count)
+    this.maxX = x - 110; // (as the run measures it each frame)
+    this.runDist -= Math.floor(this.maxX / 10);
+    this.bonus -= Math.floor(this.maxX / 10);
+    this.nextPortalX = x + PORTAL_FIRST;
+    this.collectorAt = x + (this.collector ? 700 : COLLECTOR_AT); // (back in The Rift for the Collector, his arena is just ahead)
+    this.invuln = Math.max(this.invuln, 2.5);
+    // the exit portal: a flash, and he hops out in front of it before it closes behind him
+    const gate = this.add.image(x - 8, top + 2, 'portal').setOrigin(0.5, 1).setDepth(7);
+    const swirl = this.add.image(x - 8, top - 60, 'portal-swirl').setDepth(7.1).setAlpha(0.8);
+    this.body.setVelocity(0, -160); // (a little hop up, straight out of the portal: never forward off the roof)
+    if (!this.reduced) {
+      this.burst(x, top - 50, [0xffffff, 0x9ad8ff, 0x7a6aff], 26, 220);
+      this.tweens.add({ targets: swirl, angle: 540, duration: 1300 });
+    }
+    this.tweens.add({ targets: [gate, swirl], scaleX: this.reduced ? 1 : 0.1, scaleY: this.reduced ? 1 : 0.1, alpha: 0, delay: 900, duration: 450, onComplete: () => { gate.destroy(); swirl.destroy(); } });
+  }
+
+  /** The Collector's portal is the end of this world: a barrier of light just past it at the end of its roof, nothing more is
+   *  built beyond, the camera stops, and Iggy can't go further. */
+  private endWorldAt(b: Building) {
+    const x = b.x + b.w - 20;
+    this.worldEnd = x;
+    this.endWall = this.add.graphics().setDepth(12);
+    const g = this.endWall;
+    for (let i = 0; i < 4; i++) g.fillStyle(0x9ad8ff, 0.08 + i * 0.05).fillRect(x - 14 + i * 4, b.top - 520, 28 - i * 8, 520);
+    g.fillStyle(0xffffff, 0.8).fillRect(x - 1, b.top - 520, 2, 520);
+    if (this.hc) g.lineStyle(3, 0xffffff, 1).lineBetween(x, b.top - 520, x, b.top);
+    if (!this.reduced) this.tweens.add({ targets: g, alpha: 0.55, duration: 600, yoyo: true, repeat: -1 });
+    this.announce('The way ahead is sealed. The only way on is the portal to The Rift, where the Collector waits.');
+  }
+
+  /** The name over a portal: the world it leads to (or, back to The Rift, who waits there). */
+  private portalName(dest: string, boss = false) {
+    return boss ? '→ The Rift: the Collector' : `→ ${levelById(dest).name}`;
+  }
+
+  /** Two places on this roof for a pair of portals, clear of anything that would hurt Iggy while he stands there and far
+   *  enough apart that he can walk past the first to the second. It looks first for places where no breadboard, ring or
+   *  power-up is in the way; if the roof hasn't any, those are moved aside. Null if the roof hasn't room. */
+  private portalSpots(b: Building): [number, number] | null {
+    const danger = ['pylon', 'wall', 'patrol', 'hazard', 'mine', 'switch', 'foe', 'secret', 'flyer'];
+    const overdue = this.maxX > this.nextPortalX + 1500; // (roof after roof of hazards: settle for a little less room)
+    const free = (x: number) => !this.itemsAt(x, b.top, (k) => danger.includes(k), overdue ? 50 : 80).length;
+    const clean = (x: number) => free(x) && !this.itemsAt(x, b.top, PORTAL_KEEP_CLEAR, PORTAL_CLEAR).length;
+    for (const ok of [clean, free]) {
+      let x1: number | null = null;
+      for (let x = b.x + 50; x < b.x + b.w - 50; x += 10) {
+        if (!ok(x)) continue;
+        if (x1 === null) x1 = x;
+        else if (x - x1 >= 190) {
+          this.clearPortalSpot(x1, b.top, [x1, x]);
+          this.clearPortalSpot(x, b.top, [x1, x]);
+          return [x1, x];
+        }
+      }
+    }
+    return null;
+  }
+
+  /** The items standing (or floating) where a portal would be at x on a roof at top: its doorway and the name above it. */
+  private itemsAt(x: number, top: number, kinds: (k: string) => boolean, r: number) {
+    return this.items.filter((it) => !it.taken && kinds(it.kind) && Math.abs(it.sprite.x - x) < r && it.sprite.y > top - 175 && it.sprite.y < top + 10);
+  }
+
+  /** Move any breadboard, ring or power-up out of a portal's way, to the nearer side, clear of every portal in `all`. */
+  private clearPortalSpot(x: number, top: number, all: number[]) {
+    for (const it of this.itemsAt(x, top, PORTAL_KEEP_CLEAR, PORTAL_CLEAR)) {
+      const side = it.sprite.x < x ? -1 : 1;
+      for (const nx of [x + side * (PORTAL_CLEAR + 14), x - side * (PORTAL_CLEAR + 14), x + side * (PORTAL_CLEAR + 60)]) {
+        if (all.every((px) => Math.abs(nx - px) >= PORTAL_CLEAR + 8)) { it.sprite.x = nx; break; }
+      }
+    }
+  }
+
+  /** Through a portal: a warp, then the next world, with everything Iggy has. */
+  private enterPortal(p: Portal) {
+    const run = this.portalRun!;
+    this.warping = true;
+    this.body.setVelocity(0, 0);
+    this.body.setAllowGravity(false);
+    this.sfx.secret();
+    this.announce(`Through the portal to ${levelById(p.dest).name}!`);
+    const carry: Carry = { score: this.score(), breadboards: this.breadboards, lives: this.lives, rings: this.rings, goldPlate: this.goldPlate, gunLevel: this.gunLevel, gunRate: this.gunRate, power: { ...this.power }, dist: this.runDist + Math.floor(Math.max(0, this.maxX) / 10), unstoppable: this.unstoppable, invuln: this.invuln };
+    this.registry.set('portalRun', { ...run, hop: run.hop + 1, carry, boss: !!p.boss } satisfies PortalRun);
+    this.registry.set('level', p.dest);
+    this.registry.set('seed', ((run.seed + (run.hop + 1) * 7919) >>> 0) || 1); // (each world's layout comes from the run's seed)
+    this.registry.set('startRings', this.rings);
+    if (!this.reduced) this.tweens.add({ targets: this.player, x: p.x, y: p.top - 50, scale: 0.1, angle: 540, duration: 520, ease: 'Quad.easeIn' });
+    this.cameras.main.fadeOut(this.reduced ? 300 : 600, 255, 255, 255);
+    this.time.delayedCall(this.reduced ? 320 : 640, () => this.scene.restart());
   }
 
   private score() {
@@ -4674,7 +5079,7 @@ export class PlayScene extends Phaser.Scene {
 
   /** Standard-mapping gamepad: left stick or d-pad to move/duck, A or up to jump, X, B or a trigger to shoot. */
   private padState() {
-    const none = { left: false, right: false, jump: false, duck: false, fire: false };
+    const none = { left: false, right: false, jump: false, duck: false, fire: false, up: false };
     let pads: (Gamepad | null)[] = [];
     try { pads = Array.from(navigator.getGamepads?.() ?? []); } catch { return none; }
     const pad = pads.find((g) => g && g.connected);
@@ -4687,6 +5092,7 @@ export class PlayScene extends Phaser.Scene {
       jump: b(0) || b(12) || y < -0.7,
       duck: y > 0.6 || b(13),
       fire: b(2) || b(1) || b(7) || b(5),
+      up: b(12) || y < -0.7, // (also a jump; in front of a portal it goes through)
     };
   }
 
@@ -4697,7 +5103,7 @@ export class PlayScene extends Phaser.Scene {
   private emitHud(force = false) {
     const next = SUITS[this.suitIdx + 1];
     const state: HudState = {
-      level: `Level ${this.level.number}: ${this.level.name}${this.mode === 'time' ? ' (Time attack)' : this.mode === 'endless' ? ' (Endless)' : this.seed ? ' (Daily challenge)' : ''}`,
+      level: this.portalRun ? `Portal Run: ${this.level.name} · ${this.portalRun.hop} ${this.portalRun.hop === 1 ? 'portal' : 'portals'}` : `Level ${this.level.number}: ${this.level.name}${this.mode === 'time' ? ' (Time attack)' : this.mode === 'endless' ? ' (Endless)' : this.seed ? ' (Daily challenge)' : ''}`,
       goal: this.level.goal ?? BOSS_SCORE,
       mode: this.mode,
       time: Math.floor(this.runTime),
@@ -4790,7 +5196,7 @@ export class PlayScene extends Phaser.Scene {
       this.coyote = ground ? 0.1 : Math.max(0, this.coyote - dt);
       if (ground) this.airJumps = 1;
 
-      const ramp = this.mode === 'endless' ? 1 + Math.min(0.5, Math.max(0, this.maxX) / 80000) : 1; // endless: the pace creeps up
+      const ramp = this.mode === 'endless' || this.mode === 'portal' ? 1 + Math.min(0.5, Math.max(0, this.maxX + this.runDist * 10) / 80000) : 1; // endless and the portal run: the pace creeps up
       // water (Sunken Locks): he sinks slowly and jumps floatily, and reaching the bottom costs a life
       const wet = this.waterAt(body.center.x, body.center.y);
       if (!!wet !== this.inWater) {
@@ -5167,13 +5573,17 @@ export class PlayScene extends Phaser.Scene {
     this.updateShots(dt);
 
     // -- camera only moves forward; Iggy can't run off the left edge
-    const arenaDue = this.mode === 'story' ? this.score() >= (this.level.goal ?? BOSS_SCORE) : this.mode === 'time' ? this.maxX >= TIME_DISTANCE : false;
+    const arenaDue = this.mode === 'story' ? this.score() >= (this.level.goal ?? BOSS_SCORE) : this.mode === 'time' ? this.maxX >= TIME_DISTANCE
+      : this.mode === 'portal' ? this.collector > 0 && this.maxX >= this.collectorAt : false;
+    if (this.mode === 'portal') this.updatePortals(dt);
     if (this.arenaX === null && !this.over && arenaDue) this.openArena();
     if (this.arenaX !== null && this.camLock === null && !this.over && body.center.x > this.arenaX + 140) {
       this.camLock = this.arenaX - 20;
       this.spawnBoss();
     }
-    const want = this.camLock ?? body.center.x - 330;
+    if (this.worldEnd !== null && body.right > this.worldEnd) { body.x = this.worldEnd - body.width; if (body.velocity.x > 0) body.setVelocityX(0); }
+    let want = this.camLock ?? body.center.x - 330;
+    if (this.worldEnd !== null) want = Math.min(want, this.worldEnd + 30 - W); // (the camera stops at the barrier)
     if (want > cam.scrollX) cam.scrollX += this.reduced ? want - cam.scrollX : (want - cam.scrollX) * Math.min(1, dt * (this.camLock === null ? 8 : 5));
     if (this.camLock !== null && this.arenaX !== null && body.left < this.arenaX + 6 && body.bottom > this.arenaTop - 4) {
       body.x = this.arenaX + 6; // a wall at the arena's edge: no wandering back into the gap

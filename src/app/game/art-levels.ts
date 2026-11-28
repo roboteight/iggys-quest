@@ -7,7 +7,7 @@ import { H, W, flat, gfx, lerpColor, rng } from './art';
  * a precipitation tile for a style; `drawLevelBuilding` draws one rooftop.
  */
 
-export type ExtraStyle = 'wastes' | 'drowned' | 'void' | 'spores' | 'war' | 'ice' | 'dunes' | 'wind' | 'locks' | 'sky' | 'plant';
+export type ExtraStyle = 'wastes' | 'drowned' | 'void' | 'spores' | 'war' | 'ice' | 'dunes' | 'wind' | 'locks' | 'sky' | 'plant' | 'space';
 
 export interface StyleAssets {
   sky: string;
@@ -79,6 +79,18 @@ function makeSkyTex(scene: Phaser.Scene, key: string, style: ExtraStyle) {
       const x = r() * W, y = 30 + r() * 220;
       for (let k = 0; k < 4; k++) g.fillStyle(0xdfe8dc, 0.08).fillEllipse(x - k * 30, y + k * 2, 260 - k * 40, 14 - k * 2);
     }
+  } else if (style === 'space') {
+    // deep space between the worlds: a violet nebula, a big banded planet, a small moon, stars of every size
+    gradient(g, [[0, 0x02010a], [0.5, 0x0a0620], [0.85, 0x160a30], [1, 0x221040]]);
+    for (let i = 0; i < 7; i++) halo(g, 120 + r() * 720, 90 + r() * 220, 20, 160 + r() * 120, [0x6a3aff, 0xff4fa8, 0x3a9aff][i % 3], 0.035);
+    for (let i = 0; i < 220; i++) { const big = r() < 0.08; g.fillStyle(0xffffff, 0.15 + r() * 0.7).fillRect(r() * W, r() * H * 0.8, big ? 2.5 : 1.5, big ? 2.5 : 1.5); }
+    for (let i = 0; i < 6; i++) { const x = r() * W, y = r() * 300; g.fillStyle(0xffffff, 0.9).fillRect(x - 0.5, y - 5, 1.5, 11).fillRect(x - 5, y - 0.5, 11, 1.5); }
+    halo(g, 730, 150, 70, 140, 0x8a6aff, 0.05);
+    g.fillStyle(0x3a2a6a, 1).fillCircle(730, 150, 72);
+    for (let k = 0; k < 5; k++) g.fillStyle([0x5a4a9a, 0x4a3a80, 0x6a5ab0][k % 3], 0.8).fillEllipse(730, 112 + k * 18, 140 - Math.abs(k - 2) * 22, 8);
+    g.fillStyle(0x02010a, 0.35).fillCircle(752, 166, 64);
+    g.lineStyle(3, 0xc8b8ff, 0.6).strokeEllipse(730, 152, 220, 40);
+    g.fillStyle(0xd8d0e8, 0.95).fillCircle(190, 110, 16).fillStyle(0x9a90b0, 0.8).fillCircle(186, 106, 4).fillCircle(196, 116, 3);
   } else if (style === 'locks') {
     // under a low green sky, light shafts falling through mist
     gradient(g, [[0, 0x0a1c18], [0.5, 0x1f4a3e], [0.85, 0x4f7e66], [1, 0x7aa88a]]);
@@ -306,6 +318,45 @@ const voidNear: Draw = (g, r, c, base) => {
   for (let x = 30; x < TW; x += 120 + r() * 160) {
     const h = 24 + r() * 40;
     wrap(x, 24, (x0) => g.fillStyle(c, 1).fillTriangle(x0, base - 56, x0 + 22, base - 56, x0 + 8 + r() * 6, base - 56 - h));
+  }
+};
+
+const spaceFar: Draw = (g, r, c, base) => {
+  // distant asteroids drifting, each with a faint lit side
+  for (let x = 30; x < TW; x += 90 + r() * 160) {
+    const y = base - 200 - r() * 220, rad = 10 + r() * 26;
+    const pts: number[] = [];
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, k = 0.75 + r() * 0.35; pts.push(Math.cos(a) * rad * k, Math.sin(a) * rad * k * 0.8); }
+    wrap(x, rad * 2, (x0) => {
+      g.fillStyle(c, 1).fillPoints(flat(pts.map((v, i) => (i % 2 ? v + y : v + x0))), true);
+      g.fillStyle(0x8a7ad8, 0.35).fillCircle(x0 - rad * 0.3, y - rad * 0.25, rad * 0.35);
+    });
+  }
+};
+const spaceMid: Draw = (g, r, c, base) => {
+  // a wrecked space station far off (a ring, spokes, blinking lights), and a few big rocks
+  for (let x = 120; x < TW; x += 520 + r() * 200) {
+    const y = base - 230 - r() * 60;
+    wrap(x, 180, (x0) => {
+      g.lineStyle(10, c, 1).strokeEllipse(x0, y, 160, 46);
+      g.lineStyle(5, c, 1).lineBetween(x0 - 70, y, x0 + 70, y).lineBetween(x0, y - 20, x0, y + 20);
+      g.fillStyle(c, 1).fillCircle(x0, y, 16);
+      for (const lx of [-62, 0, 62]) g.fillStyle(0xff4fa8, 0.9).fillCircle(x0 + lx, y + (lx ? 0 : -18), 2.5);
+    });
+  }
+  for (let x = 40; x < TW; x += 180 + r() * 220) {
+    const rad = 30 + r() * 40, y = base - 90 - r() * 120;
+    wrap(x, rad * 2, (x0) => g.fillStyle(c, 1).fillEllipse(x0, y, rad * 2, rad * 1.4));
+  }
+};
+const spaceNear: Draw = (g, r, c, base) => {
+  // tall rock spires rising out of the dark below, with faint purple rims
+  for (let x = 0; x < TW; x += 70 + r() * 110) {
+    const h = 60 + r() * 150, w = 40 + r() * 50;
+    wrap(x, w, (x0) => {
+      g.fillStyle(c, 1).fillPoints(flat([x0, base, x0 + w * 0.15, base - h * 0.7, x0 + w * 0.45, base - h, x0 + w * 0.8, base - h * 0.55, x0 + w, base]), true);
+      g.lineStyle(1.5, 0x9a7aff, 0.45).lineBetween(x0 + w * 0.45, base - h, x0 + w * 0.15, base - h * 0.7);
+    });
   }
 };
 
@@ -598,6 +649,10 @@ function makePrecipTex(scene: Phaser.Scene, key: string, style: ExtraStyle) {
     for (let i = 0; i < 50; i++) { const x = r() * 256, y = r() * 256, l = 14 + r() * 26; g.lineBetween(x, y, x - l, y + 1); }
   } else if (style === 'sky') {
     for (let i = 0; i < 12; i++) g.fillStyle(0xffffff, 0.18).fillEllipse(r() * 256, r() * 256, 30 + r() * 30, 3);
+  } else if (style === 'space') {
+    // stardust drifting past, and a few bright motes
+    for (let i = 0; i < 40; i++) g.fillStyle(0xd8d0ff, 0.25 + r() * 0.5).fillCircle(4 + r() * 248, 4 + r() * 248, 0.6 + r() * 1.2);
+    for (let i = 0; i < 5; i++) { const x = 4 + r() * 248, y = 4 + r() * 248; g.fillStyle(0x9ad8ff, 0.15).fillCircle(x, y, 5).fillStyle(0xffffff, 0.9).fillCircle(x, y, 1.4); }
   } else if (style === 'war' || style === 'plant') {
     // drifting ash and a few glowing embers
     for (let i = 0; i < 46; i++) {
@@ -686,6 +741,12 @@ export function ensureStyle(scene: Phaser.Scene, style: ExtraStyle): StyleAssets
       makeLayerTex(scene, p + 'far', 68, 0xdfe8f0, 0.1, 0xffffff, skyFar);
       makeLayerTex(scene, p + 'mid', 69, 0x8a8070, 0.2, 0xf4e8d0, skyMid);
       makeLayerTex(scene, p + 'near', 70, 0xf8f4ea, 0.1, 0xffffff, skyNear);
+      break;
+    case 'space':
+      makeFogTex(scene, keys.fog, 0x8a6aff, 0.02, 71);
+      makeLayerTex(scene, p + 'far', 72, 0x1a1238, 0.3, 0x5a3aaa, spaceFar);
+      makeLayerTex(scene, p + 'mid', 73, 0x120c28, 0.3, 0x4a2a8a, spaceMid);
+      makeLayerTex(scene, p + 'near', 74, 0x08061a, 0.2, 0x3a1a6a, spaceNear);
       break;
     case 'spores':
       makeFogTex(scene, keys.fog, 0x7dffc0, 0.022, 34);
@@ -837,6 +898,17 @@ export function drawLevelBuilding(scene: Phaser.Scene, style: ExtraStyle, x: num
     g.fillStyle(0x5f8a7f, 1).fillRect(-4, 0, w + 8, 12);
     for (let sx = -4; sx < w + 4; sx += 24) g.fillStyle(0xe0803a, 1).fillRect(sx, 9, 12, 3);
     edge(0xd8e8e0);
+  } else if (style === 'space') {
+    // an asteroid pillar rising out of the dark, with a riveted metal landing deck and running lights along its edge
+    const rock = lerpColor(0x241a3a, 0x2e2248, r());
+    g.fillStyle(rock, 1).fillPoints(flat([-6, 18, w + 6, 18, w - 8, bodyH * 0.35, w - 22, bodyH, 18, bodyH, 6, bodyH * 0.4]), true);
+    for (let i = 0; i < w / 26; i++) g.fillStyle(0x3a2e5a, 0.9).fillEllipse(10 + r() * (w - 20), 40 + r() * 180, 10 + r() * 22, 6 + r() * 12);
+    for (let i = 0; i < w / 60; i++) g.fillStyle(0x9a7aff, 0.25).fillCircle(14 + r() * (w - 28), 30 + r() * 140, 2 + r() * 3);
+    g.fillStyle(0x4a4f62, 1).fillRect(-4, 0, w + 8, 18);
+    g.fillStyle(0x6a7088, 1).fillRect(-4, 0, w + 8, 5);
+    for (let px = 8; px < w; px += 26) g.fillStyle(0x2a2e3a, 1).fillCircle(px, 11, 2);
+    for (let px = 14; px < w - 8; px += 46) g.fillStyle(0x4ff7ff, 0.9).fillRect(px, 15, 8, 2);
+    edge(0xc8d8ff);
   } else if (style === 'locks') {
     // a stone lock wall with an iron capping, wet and mossy
     g.fillStyle(0x3a4a44, 1).fillRect(0, 0, w, bodyH);

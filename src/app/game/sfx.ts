@@ -21,7 +21,8 @@ export class Sfx {
     if (this.volume <= 0 || this.closed) return undefined;
     try {
       this.ctx ??= new AudioContext();
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      // (a resume still waiting when the scene closes this context fails: that's expected, so keep it out of the console)
+      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
       return this.ctx;
     } catch {
       return undefined;

@@ -203,6 +203,7 @@ const BOSS_ALT: Record<string, string> = {
           <div class="cta">
             <a class="btn primary big" [routerLink]="['/play', next().id]">{{ started() ? 'Continue: ' + next().name : 'Play now' }}</a>
             <a class="btn big" routerLink="/daily">Daily challenge</a>
+            <a class="btn big" routerLink="/portal">Portal Run<span class="visually-hidden">: an endless run from world to world through portals</span></a>
           </div>
           <ul class="facts" aria-label="Highlights">
             <li>13 worlds</li><li>16 kinds of enemy</li><li>13 boss mechs</li><li>5 suits</li><li>4 guns</li><li>Keyboard, gamepad and touch</li><li>Works offline</li>

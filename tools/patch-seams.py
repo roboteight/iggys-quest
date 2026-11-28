@@ -40,6 +40,7 @@ SEAMS = {
         ('rest', 'tentW', 'tentW', 40),
     ],
     'kraken2': [('skirt', 'mantle', 'mantle', 120)],
+    **{f'collector{n}': [('armL', 'rest', 'armL', 44), ('armR', 'rest', 'armR', 44), ('legL', 'rest', 'legL', 46), ('legR', 'rest', 'legR', 46), ('rest', 'head', 'head', 34)] for n in range(1, 6)},
     'enforcer': [
         ('footL', 'shinL', 'footL', 40), ('footR', 'shinR', 'footR', 40), ('shinL', 'upperL', 'shinL', 46), ('shinR', 'upperR', 'shinR', 46),
         ('upperL', 'body', 'upperL', 44), ('upperR', 'body', 'upperR', 44), ('body', 'shoulderL', 'shoulderL', 40),

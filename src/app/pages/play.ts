@@ -1,5 +1,5 @@
 import { Component, computed, effect, input, isDevMode, ElementRef, HostListener, NgZone, OnDestroy, afterNextRender, inject, signal, viewChild } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import type Phaser from 'phaser';
 import { Action, SettingsService, keyLabel } from '../settings.service';
 import { dailyBoard, dailySeed, hash } from '../daily';
@@ -10,6 +10,7 @@ import { ProgressService } from '../progress.service';
 import { UpdateService } from '../update.service';
 import type { GameOverState, HudState, TouchInput } from '../game/play.scene';
 import { LEVELS, levelById } from '../game/levels';
+import { newPortalRun, portalPool, portalSeed, portalStart } from '../portal-run';
 
 type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
 
@@ -146,7 +147,7 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
       <div #screen class="screen" [class.touch]="touchUi()">
       <ul class="hud" aria-label="Game status">
         <li class="lvl"><span class="label">Level</span><b>{{ hud().level }}</b></li>
-        <li><span class="label">Score</span><b>{{ hud().score }}</b><span class="sub">@switch (hud().mode) { @case ('endless') { Endless: no boss, the pace creeps up } @case ('time') { Time attack: race to the boss } @default { of {{ hud().goal }} to reach the boss } }</span></li>
+        <li><span class="label">Score</span><b>{{ hud().score }}</b><span class="sub">@switch (hud().mode) { @case ('endless') { Endless: no boss, the pace creeps up } @case ('time') { Time attack: race to the boss } @case ('portal') { Portal Run: go through portals, beat the Collector } @default { of {{ hud().goal }} to reach the boss } }</span></li>
         @if (hud().mode === 'time') { <li><span class="label">Time</span><b>{{ fmt(hud().time * 1000) }}</b><span class="sub">{{ hasGhost() ? 'Ghost of your best run' : 'No ghost yet' }}</span></li> }
         <li><span class="label">Breadboards</span><b>{{ hud().breadboards }}</b><span class="sub">{{ hud().nextLifeIn }} to a free life · {{ hud().perfect ? 'All breadboards collected' : 'A breadboard was missed' }} · {{ hud().flawless ? 'Perfect run on' : 'Perfect run off' }}</span></li>
         <li><span class="label">Lives</span><b>{{ hud().lives }}</b></li>
@@ -190,6 +191,7 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
                   <dt>Breadboards</dt><dd>{{ o.breadboards }}@if (o.perfect) { – All breadboards collected! ★ }</dd>
                   @if (o.flawless) { <dt>Perfect run</dt><dd>Everything collected, never hit ✦</dd> }
                   <dt>Distance</dt><dd>{{ o.distance }} m</dd>
+                  @if (o.mode === 'portal') { <dt>Portals</dt><dd>{{ o.portals ?? 0 }}</dd><dt>Collector fights won</dt><dd>{{ o.collectors ?? 0 }}</dd> }
                   <dt>Final suit</dt><dd>{{ o.suit }}</dd>
                   <dt>{{ gameMode() === 'time' ? 'Best time' : isDaily() ? 'Best today' : 'Best' }}</dt><dd>{{ gameMode() === 'time' ? fmt(progress.best(board(o.level))) : progress.best(board(o.level)) }}@if (rank() === 1) { – new best! }</dd>
                   @if (rank(); as r) { <dt>High scores</dt><dd>Place {{ r }} of 5</dd> }
@@ -307,7 +309,13 @@ export class PlayPage implements OnDestroy {
   readonly daily = input<string>();
   /** ?mode=endless (no boss, the pace creeps up) or ?mode=time (fixed level, race to the boss, ghost of your best run) */
   readonly mode = input<string>();
-  protected readonly gameMode = computed<'story' | 'endless' | 'time'>(() => (this.mode() === 'endless' ? 'endless' : this.mode() === 'time' ? 'time' : 'story'));
+  /** ?mode=portal&run=<seed>: the Portal Run, whose worlds, layouts and portals all come from this seed */
+  readonly run = input<string>();
+  protected readonly gameMode = computed<'story' | 'endless' | 'time' | 'portal'>(() => (this.mode() === 'endless' ? 'endless' : this.mode() === 'time' ? 'time' : this.mode() === 'portal' ? 'portal' : 'story'));
+  private readonly router = inject(Router);
+  private runSeed() {
+    return Math.max(1, Math.floor(Number(this.run()) || 1));
+  }
   protected readonly fmt = fmtTime;
   /** a short pop-up for a new achievement (it is also read out through the live region) */
   protected readonly toast = signal('');
@@ -346,10 +354,10 @@ export class PlayPage implements OnDestroy {
   protected readonly isDaily = computed(() => this.daily() !== undefined);
   private seed(): number | null {
     const id = levelById(this.level()).id;
-    return this.gameMode() === 'time' ? hash('time:' + id) : this.isDaily() ? dailySeed(id) : null;
+    return this.gameMode() === 'time' ? hash('time:' + id) : this.gameMode() === 'portal' ? this.runSeed() : this.isDaily() ? dailySeed(id) : null;
   }
   protected board(level: string) {
-    return this.gameMode() === 'time' ? `time:${level}` : this.gameMode() === 'endless' ? `endless:${level}` : this.isDaily() ? dailyBoard() : level;
+    return this.gameMode() === 'time' ? `time:${level}` : this.gameMode() === 'endless' ? `endless:${level}` : this.gameMode() === 'portal' ? 'portal' : this.isDaily() ? dailyBoard() : level;
   }
   private ghostKey(level: string) {
     return `iggys-quest.ghost.${level}`;
@@ -370,6 +378,11 @@ export class PlayPage implements OnDestroy {
     game.registry.set('mode', this.gameMode());
     game.registry.set('ghost', this.loadGhost());
     game.registry.set('startRings', this.startRings());
+    game.registry.set('portalRun', this.portalRun());
+  }
+  /** a new Portal Run for this seed (null in the other modes) */
+  private portalRun() {
+    return this.gameMode() === 'portal' ? newPortalRun(this.runSeed(), portalPool((id) => this.progress.unlocked(id))) : null;
   }
   /** Story mode carries Iggy's suit from level to level; the daily challenge, endless and time attack start everyone fresh. */
   private startRings() {
@@ -435,7 +448,7 @@ export class PlayPage implements OnDestroy {
     afterNextRender(async () => {
       // Load Phaser lazily so the menu pages stay small.
       const { createGame } = await import('../game/game-host');
-      this.game = createGame(this.host().nativeElement, this.settings.settings(), this.touch, levelById(this.level()).id, this.seed(), this.gameMode(), this.loadGhost(), this.startRings());
+      this.game = createGame(this.host().nativeElement, this.settings.settings(), this.touch, levelById(this.level()).id, this.seed(), this.gameMode(), this.loadGhost(), this.startRings(), this.portalRun());
       if (isDevMode()) (window as unknown as { __game?: Phaser.Game }).__game = this.game; // dev-only handle for debugging
       this.game.events.on('hud', (s: HudState) => this.zone.run(() => this.hud.set(s)));
       this.game.events.once('hud', () => this.zone.run(() => this.maybeIntro()));
@@ -622,6 +635,12 @@ export class PlayPage implements OnDestroy {
   }
 
   protected restart() {
+    if (this.gameMode() === 'portal') {
+      // another Portal Run, with a new seed (and so new worlds)
+      const seed = portalSeed();
+      this.router.navigate(['/play', portalStart()], { queryParams: { mode: 'portal', run: seed } });
+      return;
+    }
     this.overlay.set('none');
     this.over.set(null);
       this.rank.set(null);

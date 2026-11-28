@@ -164,6 +164,77 @@ BOSSES = {
         'feet': (470, 700),
         'clean': 1500,
     },
+    # The Collector, the Portal Run's boss: his five suits off his overview sheet (art-src/bosses/collector/TheCollector.webp).
+    # Each is cut into head, two arms (with whatever they carry), two legs and the body, front-on; the labels are erased.
+    # Scrap Heap, from his own sheet (TheCollector-suit-1.webp: redrawn without the bat, on a painted background)
+    'collector1': {
+        'main': box(350, 135, 890, 772),
+        # (the gap between his legs, traced along their inside edges; the floor by each foot; the smoke over his pipe)
+        'painted': {'force_bg': [[(565, 560), (600, 552), (640, 556), (668, 600), (684, 620), (690, 650), (690, 680), (680, 700), (676, 752),
+                                  (505, 752), (505, 700), (515, 680), (523, 655), (533, 630), (540, 600), (550, 575)],
+                                 [(350, 712), (446, 712), (446, 772), (350, 772)], [(796, 700), (890, 700), (890, 772), (796, 772)],
+                                 [(430, 135), (500, 135), (500, 152), (430, 152)]]},
+        'parts': {
+            'head': (box(583, 148, 702, 268), (640, 266)),
+            'armL': ([(352, 360), (472, 360), (478, 470), (462, 560), (472, 652), (352, 652)], (430, 372)),
+            'armR': ([(745, 360), (862, 360), (868, 642), (778, 642), (772, 540), (745, 520)], (775, 372)),  # (not his right knee pad)
+            'legL': ([(444, 540), (602, 540), (602, 772), (418, 772)], (530, 548)),
+            'legR': ([(630, 520), (782, 520), (792, 772), (640, 772)], (700, 528)),
+            'rest': (None, (610, 764)),
+        },
+        'feet': (610, 764), 'clean': 1500,
+    },
+    'collector2': {
+        'main': box(760, 52, 1136, 446),
+        'erase': [(690, 118, 848, 210)],
+        'parts': {
+            'head': (box(928, 90, 998, 158), (962, 156)),
+            'armL': ([(760, 192), (905, 192), (905, 240), (885, 300), (862, 384), (760, 384)], (885, 200)),
+            'armR': ([(1048, 196), (1132, 196), (1132, 362), (1058, 362), (1046, 280)], (1075, 202)),
+            'legL': ([(848, 315), (946, 315), (946, 444), (842, 444)], (900, 318)),
+            'legR': ([(990, 312), (1092, 312), (1097, 444), (990, 444)], (1035, 316)),
+            'rest': (None, (970, 440)),
+        },
+        'feet': (970, 433), 'clean': 1500,
+    },
+    'collector3': {
+        'main': box(428, 206, 802, 598),
+        'parts': {
+            'head': (box(598, 252, 668, 322), (630, 320)),
+            'armR': ([(670, 360), (742, 360), (802, 470), (802, 562), (700, 562), (666, 420)], (700, 366)),
+            'armL': ([(428, 350), (524, 350), (524, 545), (428, 545)], (480, 356)),
+            'legL': ([(500, 410), (594, 410), (594, 598), (494, 598)], (550, 415)),
+            'legR': ([(612, 420), (742, 420), (748, 598), (612, 598)], (650, 425)),
+            'rest': (None, (620, 596)),
+        },
+        'feet': (620, 596), 'clean': 1500,
+    },
+    'collector4': {
+        'main': box(52, 436, 604, 864),
+        'erase': [(392, 756, 576, 836)],
+        'parts': {
+            'head': (box(256, 478, 330, 558), (292, 556)),
+            'armL': ([(52, 590), (198, 590), (203, 650), (178, 762), (112, 772), (52, 872)], (170, 600)),
+            'armR': ([(352, 600), (420, 600), (604, 648), (604, 762), (372, 762), (352, 700)], (370, 610)),
+            'legL': ([(168, 690), (264, 690), (270, 864), (158, 864)], (220, 700)),
+            'legR': ([(288, 690), (390, 690), (393, 864), (288, 864)], (330, 700)),
+            'rest': (None, (280, 856)),
+        },
+        'feet': (280, 856), 'clean': 1500,
+    },
+    'collector5': {
+        'main': box(698, 436, 1152, 874),
+        'erase': [(698, 784, 812, 868)],
+        'parts': {
+            'head': (box(895, 478, 958, 558), (926, 556)),
+            'armL': ([(698, 600), (862, 600), (862, 700), (802, 802), (698, 802)], (845, 610)),
+            'armR': ([(1030, 580), (1152, 580), (1152, 792), (1040, 792)], (1055, 595)),
+            'legL': ([(830, 720), (932, 720), (937, 874), (820, 874)], (885, 725)),
+            'legR': ([(958, 720), (1077, 720), (1082, 874), (958, 874)], (1005, 725)),
+            'rest': (None, (950, 866)),
+        },
+        'feet': (950, 866), 'clean': 1500,
+    },
     # the secret final boss (level 14): drawn front-on, the hammer in its right hand (on the left) and the crane on its left
     'forgemaster': {
         'main': [(140, 470), (300, 455), (330, 250), (400, 212), (418, 150), (440, 86), (652, 86), (668, 196), (690, 190),
@@ -193,9 +264,39 @@ BOSSES = {
         'feet': (545, 650),
     },
 }
-SHEETS = {'diver': 'deep-diver', 'nwarden': 'neon-warden', 'spore': 'spore-mother', 'marshal': 'iron-marshal', 'scorpion': 'dust-scorpion', 'icebreaker': 'icebreaker', 'dredger': 'dune-dredger', 'warden': 'gale-warden', 'kraken': 'brass-kraken', 'albatross': 'iron-albatross', 'forgemaster': 'forgemaster'}
+SHEETS = {**{f'collector{n}': 'collector/TheCollector' for n in range(2, 6)}, 'collector1': 'collector/TheCollector-suit-1', 'diver': 'deep-diver', 'nwarden': 'neon-warden', 'spore': 'spore-mother', 'marshal': 'iron-marshal', 'scorpion': 'dust-scorpion', 'icebreaker': 'icebreaker', 'dredger': 'dune-dredger', 'warden': 'gale-warden', 'kraken': 'brass-kraken', 'albatross': 'iron-albatross', 'forgemaster': 'forgemaster'}
 # these sheets are stained and shaded more than the portrait ones
 MASK = dict(light_min=150, flat_max=55, pocket=2.0)
+
+
+def painted_mask(rgb, bx, force_bg):
+    """The figure on a painted background (no plain paper to remove): everything the background can reach from the edges of
+    the box without crossing the figure's black outline is background. Small pockets of background caught between wires
+    are dropped by colour (cool grey), and everything inside the `force_bg` polygons (the floor showing between
+    the legs, smoke drifting over the outline) is cleared. Returns a mask the size of the box."""
+    x0, y0, x1, y1 = bx
+    sub = rgb[y0:y1, x0:x1].astype(int)
+    lum, sat = sub.mean(2), sub.max(2) - sub.min(2)
+    ink = lum < 72
+    free = ~ndimage.binary_dilation(ink, iterations=1)
+    lab, _ = ndimage.label(free)
+    edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    bg = ndimage.binary_dilation(np.isin(lab, list(edge)), iterations=1) & ~ink
+    fig = ~bg
+    cool = (sub[..., 2] >= sub[..., 0] - 6) & (sat < 40)
+    lab2, n2 = ndimage.label(free & fig)
+    if n2:
+        idx = range(1, n2 + 1)
+        sizes, coolfrac = ndimage.sum(np.ones_like(lum), lab2, idx), ndimage.mean(cool.astype(float), lab2, idx)
+        fig &= ~np.isin(lab2, [i + 1 for i in range(n2) if sizes[i] < 1500 and coolfrac[i] > 0.7])
+    for poly in force_bg:  # (everything inside these is background)
+        fig &= ~poly_mask(rgb.shape, poly)[y0:y1, x0:x1]
+    fig = ndimage.binary_opening(fig, iterations=1)
+    lab3, n3 = ndimage.label(fig)
+    if n3 > 1:
+        sz = ndimage.sum(fig, lab3, range(1, n3 + 1))
+        fig = lab3 == (1 + int(np.argmax(sz)))
+    return fig
 
 
 def poly_mask(shape, poly):
@@ -210,6 +311,14 @@ def cut(name):
     out = ROOT / f'art-src/spine/{name}'
     (out / 'images').mkdir(parents=True, exist_ok=True)
     main_area = poly_mask(rgb.shape, cfg['main'])
+    painted = None
+    if 'painted' in cfg:  # (drawn on a painted scene, not paper: the figure is found by its outline instead)
+        xs_, ys_ = [p[0] for p in cfg['main']], [p[1] for p in cfg['main']]
+        pb = (min(xs_), min(ys_), max(xs_), max(ys_))
+        painted = np.zeros(rgb.shape[:2], bool)
+        painted[pb[1]:pb[3], pb[0]:pb[2]] = painted_mask(rgb, pb, cfg['painted'].get('force_bg', []))
+    for ex0, ey0, ex1, ey1 in cfg.get('erase', []):  # (labels and arrows drawn inside the figure's box)
+        main_area[ey0:ey1, ex0:ex1] = False
     meta, taken, seg = {}, np.zeros(rgb.shape[:2], bool), np.zeros((*rgb.shape[:2], 4), np.uint8)
     cols = [(230, 80, 80), (80, 200, 90), (80, 120, 230), (230, 200, 60), (200, 90, 220), (60, 210, 210)]
     # the figure mask over the whole sheet, so separate drawings and the main one share the same paper removal
@@ -228,7 +337,8 @@ def cut(name):
             ys, xs = np.nonzero(area)
             bx = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
             sub = rgb[bx[1]:bx[3], bx[0]:bx[2]]
-            m = iggy_cut.figure_mask(sub, bx, 10**6, **cfg.get('mask', MASK)) & area[bx[1]:bx[3], bx[0]:bx[2]] & ~taken[bx[1]:bx[3], bx[0]:bx[2]]
+            fm = painted[bx[1]:bx[3], bx[0]:bx[2]] if painted is not None else iggy_cut.figure_mask(sub, bx, 10**6, **cfg.get('mask', MASK))
+            m = fm & area[bx[1]:bx[3], bx[0]:bx[2]] & ~taken[bx[1]:bx[3], bx[0]:bx[2]]
             for cx0, cy0, cx1, cy1 in cfg.get('clear_bright', []):
                 yy0, yy1 = max(cy0 - bx[1], 0), max(cy1 - bx[1], 0)
                 xx0, xx1 = max(cx0 - bx[0], 0), max(cx1 - bx[0], 0)
@@ -293,6 +403,45 @@ def cut(name):
                 if n > 1:
                     sizes = ndimage.sum(m, lab, range(1, n + 1))
                     m = np.isin(lab, 1 + np.nonzero(sizes >= (250 if cfg['clean'] is True else cfg['clean']))[0])
+            fb = cfg.get('fill_behind', {}).get(part)
+            if fb:
+                # behind a part cut before it (in front of it in the drawing): fill from its own nearest pixels, blurred, a little darker
+                hidden = poly_mask(rgb.shape, fb)[bx[1]:bx[3], bx[0]:bx[2]] & area[bx[1]:bx[3], bx[0]:bx[2]] & taken[bx[1]:bx[3], bx[0]:bx[2]]
+                hidden &= ndimage.binary_dilation(m, iterations=40)
+                # only inside the part's own outline: each row between its left and right edges, carried across the gap
+                # from the nearest rows above and below that show it
+                rows = [y for y in range(m.shape[0]) if m[y].any()]
+                if rows:
+                    lo = {y: np.nonzero(m[y])[0][[0, -1]] for y in rows}
+                    keep = np.zeros_like(hidden)
+                    for y in range(m.shape[0]):
+                        if not hidden[y].any():
+                            continue
+                        above = [r for r in rows if r < y and not hidden[r].any()]
+                        below = [r for r in rows if r > y and not hidden[r].any()]
+                        if not above or not below:
+                            continue
+                        a_, b_ = above[-1], below[0]
+                        t = (y - a_) / max(1, b_ - a_)
+                        x0 = round(lo[a_][0] * (1 - t) + lo[b_][0] * t)
+                        x1 = round(lo[a_][1] * (1 - t) + lo[b_][1] * t)
+                        keep[y, x0:x1 + 1] = True
+                    hidden &= keep
+                if hidden.any() and m.any():
+                    # blend in the part's own colours from round the gap, leaving out its dark ink lines (copying those smears
+                    # streaks across the fill), with a little grain so it doesn't look airbrushed
+                    sub = sub.copy()
+                    lum = sub.astype(float).mean(2)
+                    src = (m & (lum > 70)).astype(float)
+                    blend = []
+                    for c in range(3):
+                        num = ndimage.gaussian_filter(sub[..., c].astype(float) * src, 9)
+                        den = ndimage.gaussian_filter(src, 9)
+                        blend.append(num / np.maximum(den, 1e-3))
+                    fill = np.stack(blend, -1)
+                    grain = np.random.default_rng(7).normal(0, 6, fill.shape[:2])[..., None]
+                    sub[hidden] = np.clip(fill[hidden] * 0.9 + grain[hidden], 0, 255).astype(np.uint8)
+                    m = m | hidden
             taken[bx[1]:bx[3], bx[0]:bx[2]] |= m
             seg[bx[1]:bx[3], bx[0]:bx[2]][m] = (*cols[i % len(cols)], 150)
         yy, xx = np.nonzero(m)

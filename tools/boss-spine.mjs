@@ -115,7 +115,34 @@ const BOSSES = {
 // bones: [bone, parent, part whose pivot it sits on]. slots: [slot, bone, attachment shown at rest (null = hidden)].
 // An animation pose can also set { show: { slot: attachment | null } } to swap pieces (the hatch opening, the eyes shutting).
 const ROT = (u, turns = 1) => -360 * turns * u; // a continuous spin (clockwise on screen)
+// The Collector (the Portal Run's boss), one rig per suit, all the same shape: head, two arms (with what they carry) and two
+// legs on a body, front-on. A heavy stomp: he rocks onto one leg and lifts the other, arms swinging; the wind-up raises both
+// arms and crouches; stunned, he slumps. (Every suit's sheet faces right, so a forward swing is positive.)
+const COLLECTOR_RIG = {
+  bones: [['body', 'root', 'rest'], ['head', 'body', 'head'], ['armL', 'body', 'armL'], ['armR', 'body', 'armR'], ['legL', 'root', 'legL'], ['legR', 'root', 'legR']],
+  slots: [['legL', 'legL', 'legL'], ['legR', 'legR', 'legR'], ['armL', 'armL', 'armL'], ['armR', 'armR', 'armR'], ['rest', 'body', 'rest'], ['head', 'head', 'head']],
+  animations: {
+    idle: [2.4, 16, (u) => ({ body: { r: 0.8 * S(u), y: -2 + 2 * S(u, 2) }, head: { r: 3 * S(u, 1, 0.3) }, armL: { r: 3 * S(u, 1, 0.15) }, armR: { r: -3 * S(u, 1, 0.15) },
+      legL: { r: 0 }, legR: { r: 0 } })],
+    walk: [1.2, 16, (u) => {
+      const s = S(u), up = (v) => 16 * Math.max(0, v) ** 1.3;
+      return { body: { r: 2.5 * s, y: -5 * Math.abs(s), x: 4 * s }, head: { r: -2 * s + 2 * S(u, 2) },
+        legL: { r: 3 * s, y: up(s) }, legR: { r: 3 * s, y: up(-s) }, armL: { r: -8 * s }, armR: { r: -8 * s } };
+    }],
+    charge: [0.6, 12, (u) => ({ body: { r: 1 * S(u, 3), y: -10 }, head: { r: 4 + 2 * S(u, 3) }, armL: { r: -28 + 3 * S(u, 3) }, armR: { r: 28 - 3 * S(u, 3) },
+      legL: { r: 4 }, legR: { r: -4 } })],
+    stunned: [1.4, 14, (u) => ({ body: { r: -6 + 1.5 * S(u), y: -14 }, head: { r: -14 + 3 * S(u, 1, 0.2) }, armL: { r: 12 + 3 * S(u, 1, 0.3) }, armR: { r: -12 - 3 * S(u, 1, 0.3) },
+      legL: { r: 5 }, legR: { r: -5 } })],
+  },
+};
+// the Gear Grinder (suit 3) thrusts his drill arm: swung forward and up to point at Iggy's chest (his sheet faces right, so a
+// forward swing of the hanging drill is counter-clockwise, positive), juddering as it spins, crouched and leaning in behind it
+const GRINDER_RIG = { ...COLLECTOR_RIG, animations: { ...COLLECTOR_RIG.animations,
+  // (crouched low, the drill angled down at chest height: level, it would pass over Iggy's head)
+  drill: [0.4, 12, (u) => ({ body: { r: -5 + 0.8 * S(u, 6), y: -40 }, head: { r: -3 }, armR: { r: 28 + 2.5 * S(u, 6) }, armL: { r: -10 }, legL: { r: 8, y: 0 }, legR: { r: -5 } })],
+} };
 const BOSSES2 = {
+  ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`collector${n}`, n === 3 ? GRINDER_RIG : COLLECTOR_RIG])),
   // the level 4 to 7 bosses: all drawn facing right (or front-on). A positive turn swings a hanging limb forward (right).
   diver: {
     // its back leg is drawn higher up the sheet (perspective): stretched evenly from the hip so its boot reaches the ground, the

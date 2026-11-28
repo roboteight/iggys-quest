@@ -31,7 +31,15 @@ interface RigDef {
   /** tip it this many degrees, nose up (a three-quarter view whose tracks climb away from the viewer: this sets them down) */
   tilt?: number;
 }
-const RIGS: Partial<Record<LevelStyle, RigDef>> = {
+/** Each rig by the level style it belongs to, or (the Portal Run's Collector) collector1 to collector5, one per suit. */
+type RigKey = LevelStyle | `collector${1 | 2 | 3 | 4 | 5}`;
+const RIGS: Partial<Record<RigKey, RigDef>> = {
+  // the Collector's suits (tools/boss-cut.py, boss-spine.mjs): each sheet faces right; sized to stand 190 to 246 px tall
+  collector1: { file: 'collector1', scale: 0.3, footDrop: 0, facesRight: true, speed: 1 }, // (from his own, larger sheet)
+  collector2: { file: 'collector2', scale: 0.55, footDrop: 0, facesRight: false, speed: 1 }, // (Forge Bound reaches left with his claw: drawn facing left)
+  collector3: { file: 'collector3', scale: 0.565, footDrop: 0, facesRight: true, speed: 1 },
+  collector4: { file: 'collector4', scale: 0.545, footDrop: 0, facesRight: true, speed: 1 },
+  collector5: { file: 'collector5', scale: 0.56, footDrop: 0, facesRight: false, speed: 1 }, // (The Final Collector reaches left with his claw: drawn facing left)
   // the image sits on origin 0.95 of its 828-sheet-pixel crop; the skeleton's root is at the feet
   city: { file: 'enforcer', scale: 0.27, footDrop: 0.05 * 828 * 0.27, facesRight: true, speed: 9 / 8 },
   // levels 8 to 12 (tools/boss-cut.py + boss-spine.mjs). They face left like Iggy's enemies; footDrop sinks or lifts them.
@@ -64,7 +72,7 @@ const RIGS: Partial<Record<LevelStyle, RigDef>> = {
 const MIX = 0.15; // seconds to blend from one animation into the next
 const key = (d: RigDef) => [`${d.file}-spine-data`, `${d.file}-spine-atlas`] as const;
 
-export function preloadBossSpine(scene: Phaser.Scene, style: LevelStyle) {
+export function preloadBossSpine(scene: Phaser.Scene, style: RigKey) {
   const d = RIGS[style];
   if (!d) return;
   const [data, atlas] = key(d);
@@ -76,12 +84,12 @@ export class BossSpine {
   private constructor(private readonly img: Phaser.GameObjects.Image, private readonly spine: SpineGameObject, private readonly def: RigDef) {}
 
   /** A level's rig settings (scale, offsets), for code that places things on the boss's body. */
-  static def(style: LevelStyle): Readonly<RigDef> | undefined {
+  static def(style: RigKey): Readonly<RigDef> | undefined {
     return RIGS[style];
   }
 
   /** Puts the boss's skeleton over its image and hides the image. Returns undefined (and leaves the image alone) if there is no rig. */
-  static attach(scene: Phaser.Scene, img: Phaser.GameObjects.Image, style: LevelStyle): BossSpine | undefined {
+  static attach(scene: Phaser.Scene, img: Phaser.GameObjects.Image, style: RigKey): BossSpine | undefined {
     const def = RIGS[style];
     if (!def) return undefined;
     const [data, atlas] = key(def);
@@ -106,6 +114,10 @@ export class BossSpine {
     this.forced = anim && this.spine.skeleton.data.findAnimation(anim) ? anim : null;
   }
   private forced: string | null = null;
+  /** the animation forced on it just now (null when the image's texture picks it) */
+  get forcedAnim() {
+    return this.forced;
+  }
 
   /** Where a point on one of the skeleton's bones (in the bone's own units) is in the game, or undefined without that bone. */
   point(bone: string, x: number, y: number): { x: number; y: number } | undefined {
