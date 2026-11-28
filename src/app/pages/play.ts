@@ -184,6 +184,9 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
                   @if (!progress.unlocked('foundry')) { <p>Something is still buried under the plant. Find the golden breadboard on every level to open it: {{ progress.goldenFound() }} of {{ progress.goldenNeeded() }} found so far.</p> }
                 }
               }
+              @if (overlay() === 'complete' && gameMode() === 'portal') {
+                <p>The Final Collector is scrap, and everything he gathered is scattered back across the worlds. Iggy beat him in all five of his suits. Thank you for playing the Portal Run. A new run opens different worlds.</p>
+              }
               @if ((overlay() === 'gameover' || overlay() === 'complete') && over(); as o) {
                 <dl class="stats">
                   @if (o.mode === 'time' && overlay() === 'complete') { <dt>Time</dt><dd>{{ fmt(o.time) }}</dd> }
@@ -211,7 +214,7 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
                   @if (overlay() === 'complete' && nextLevel(); as next) {
                     <a class="btn primary" [routerLink]="['/play', next.id]" [queryParams]="gameMode() === 'time' ? { mode: 'time' } : null">Next level: {{ next.name }}</a>
                   }
-                  <button class="btn" [class.primary]="overlay() === 'gameover' || !nextLevel()" type="button" (click)="restart()">{{ overlay() === 'complete' ? 'Replay this level' : 'Play again' }}</button>
+                  <button class="btn" [class.primary]="overlay() === 'gameover' || !nextLevel()" type="button" (click)="restart()">{{ overlay() === 'complete' ? (gameMode() === 'portal' ? 'New Portal Run' : 'Replay this level') : 'Play again' }}</button>
                 }
                 @if (updates.ready()) { <button class="btn" type="button" (click)="updates.reload()">Reload to update</button> }
                 <a class="btn" routerLink="/">Quit to menu</a>
@@ -335,6 +338,7 @@ export class PlayPage implements OnDestroy {
     const o = this.overlay();
     if (o === 'intro') return `Level ${this.story().number}: ${this.story().name}`;
     if (o === 'paused') return this.pauseView() === 'options' ? 'Options' : 'Paused';
+    if (o === 'complete' && this.gameMode() === 'portal') return 'Portal Run complete!';
     if (o === 'complete') return !this.nextLevel() && this.gameMode() === 'story' && !this.isDaily() ? 'You beat the game!' : 'Level complete!';
     return 'Iggy has fallen apart';
   }

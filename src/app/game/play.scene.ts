@@ -1498,6 +1498,25 @@ export class PlayScene extends Phaser.Scene {
       this.fireworks(30, 4000, 160);
     }
     if (perfect) this.fireworks(22, 1300, 230);
+    if (this.mode === 'portal' && this.collector >= COLLECTOR.length) {
+      // the Final Collector is scrap: the run ends here, with a fireworks show (after any breadboard ones)
+      this.bonus += 1500 * this.collector;
+      this.portalRun!.collectors++;
+      const show = flawless ? 9000 : perfect ? 6600 : 2400, count = 36, every = 170;
+      this.time.delayedCall(show - 400, () => {
+        if (this.over) return;
+        this.banner('THE COLLECTOR IS SCRAP!');
+        this.announce(`The Final Collector is scrap! Everything he gathered is scattered across the worlds. Plus ${1500 * this.collector} points. Fireworks fill the sky: the Portal Run is complete.`);
+        this.sfx.perfect();
+      });
+      this.fireworks(count, show, every);
+      const end = show + count * every * (this.reduced ? 2 : 1) / (this.reduced ? 3 : 1) + 1600;
+      this.invuln = Math.max(this.invuln, end / 1000 + 1); // (nothing hurts him during the show)
+      this.time.delayedCall(end, () => {
+        if (!this.over) this.endRun(true);
+      });
+      return;
+    }
     if (this.mode === 'portal') {
       // the run goes on: two portals open in the arena
       this.bonus += 1500 * this.collector;
@@ -4556,8 +4575,8 @@ export class PlayScene extends Phaser.Scene {
     this.music = undefined;
     if (won) {
       this.sfx.win();
-      this.banner('Level complete!');
-      this.announce(`Level complete! You destroyed ${BOSSES[this.level.style].name}.`);
+      this.banner(this.portalRun ? 'Portal Run complete!' : 'Level complete!');
+      this.announce(this.portalRun ? 'Portal Run complete! You beat the Collector in all five of his suits.' : `Level complete! You destroyed ${BOSSES[this.level.style].name}.`);
     } else {
       this.sfx.over();
     }
