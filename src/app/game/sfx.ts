@@ -123,6 +123,12 @@ export class Sfx {
 
   win() { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => this.tone(f, f * 1.01, 0.22, 'square', 0.55, i * 0.1)); }
 
+  /** water: a rush of spray and a hollow plop, bigger with `k` (0.4 for a ripple to 1.6 for a tentacle slam) */
+  splash(k = 1) {
+    const g = Math.min(1.2, 0.35 + 0.5 * k);
+    this.tone(420, 140, 0.12 + 0.06 * k, 'sine', 0.55 * g);
+    for (let i = 0; i < 3 + Math.round(3 * k); i++) this.tick(900 + Math.random() * 2600, 0.05 + 0.05 * k, 0.5 * g, Math.random() * 0.12 * k);
+  }
   land() {
     this.tone(130, 50, 0.14, 'triangle', 1.2);
     this.clink(170, 0.2, 0.8);

@@ -143,15 +143,26 @@ BOSSES = {
         'clean': True,
     },
     'kraken': {
-        'main': box(68, 72, 822, 738),
+        'main': box(60, 70, 822, 738),
         'parts': {
-            'tentL': (box(68, 365, 300, 620), (290, 470)),
+            # an octopus: the mantle (head) apart from its skirt of tentacles, the two big tentacles each a chain of three
+            # segments (base to tip) that a wave runs down, a small curl and the tentacle lying in the water at the front left
+            'mantle': ([(380, 70), (730, 70), (730, 300), (662, 300), (662, 482), (638, 482), (638, 392), (380, 392)], (545, 392)),
+            'curlR': ([(618, 448), (690, 448), (690, 516), (618, 516)], (662, 512)),
+            'tR3': ([(668, 360), (785, 360), (762, 444), (668, 444)], (694, 442)),
+            'tR2': ([(668, 444), (762, 444), (772, 502), (690, 502)], (712, 500)),
+            'tR1': ([(690, 502), (772, 502), (790, 592), (690, 592)], (724, 588)),
+            'tL3': ([(60, 378), (152, 378), (152, 505), (60, 505)], (150, 436)),
+            'tL2': ([(152, 378), (242, 378), (242, 482), (152, 482)], (240, 424)),
+            'tL1': ([(242, 372), (334, 372), (334, 492), (242, 492)], (326, 462)),
+            'tentW': ([(198, 492), (334, 492), (334, 582), (198, 582)], (326, 512)),
             'rest': (None, (470, 700)),
             'tentacle': ([(758, 428), (985, 428), (985, 560), (955, 720), (820, 722), (790, 560), (758, 520)], (790, 450), {'place': (300, 470), 'scale': 1.0}),
             'eyesShut': (box(742, 72, 852, 182), (797, 127), {'place': (537, 307), 'scale': 0.62}),
             'eyesShut2': (box(742, 72, 852, 182), (797, 127), {'place': (418, 290), 'scale': 0.5}),
         },
         'feet': (470, 700),
+        'clean': 1500,
     },
     # the secret final boss (level 14): drawn front-on, the hammer in its right hand (on the left) and the crane on its left
     'forgemaster': {

@@ -174,82 +174,82 @@
    "attachments": {
     "footL": {
      "footL": {
-      "x": -8,
-      "y": -21,
-      "width": 82,
-      "height": 48
+      "x": -7.5,
+      "y": -5.5,
+      "width": 83,
+      "height": 79
      }
     },
     "footR": {
      "footR": {
       "x": 3.5,
-      "y": -19.5,
+      "y": -4,
       "width": 123,
-      "height": 45
+      "height": 76
      }
     },
     "shinL": {
      "shinL": {
-      "x": -9,
-      "y": -45.5,
-      "width": 88,
-      "height": 93
+      "x": -5.5,
+      "y": -24,
+      "width": 95,
+      "height": 136
      }
     },
     "shinR": {
      "shinR": {
       "x": -7,
-      "y": -45.5,
+      "y": -24,
       "width": 90,
-      "height": 93
+      "height": 136
      }
     },
     "thighL": {
      "thighL": {
       "x": 6,
-      "y": -74.5,
+      "y": -60.5,
       "width": 88,
-      "height": 167
+      "height": 195
      }
     },
     "thighR": {
      "thighR": {
       "x": -3.5,
-      "y": -72.5,
+      "y": -58.5,
       "width": 97,
-      "height": 163
+      "height": 191
      }
     },
     "pelvis": {
      "pelvis": {
       "x": 0.5,
-      "y": -33.5,
+      "y": -6,
       "width": 163,
-      "height": 105
+      "height": 160
      }
     },
     "head": {
      "head": {
       "x": 0.5,
-      "y": 31,
+      "y": 15.5,
       "width": 73,
-      "height": 70
+      "height": 101
      }
     },
     "upperL": {
      "upperL": {
-      "x": -20,
-      "y": -22,
-      "width": 124,
-      "height": 96
+      "x": -18.5,
+      "y": -33.5,
+      "width": 127,
+      "height": 155
      }
     },
     "upperR": {
      "upperR": {
-      "x": 7.5,
-      "y": -16,
-      "width": 73,
-      "height": 88
+      "x": 2.5,
+      "y": -29.5,
+      "width": 93,
+      "height": 147
      }
     },
     "rest": {

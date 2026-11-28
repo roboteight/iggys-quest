@@ -25,6 +25,18 @@ const birdLeg = (p, fwd = -1) => {
   const s = (p - 0.6) / 0.4, e = 0.5 - 0.5 * Math.cos(Math.PI * s), up = Math.sin(Math.PI * s);
   return f({ thigh: 16 - 34 * e - 10 * up, shin: 4 + 58 * up, toe: 28 * up, lift: up });
 };
+/** The Brass Kraken's tentacles and mantle at phase u (0 to 1) of a loop; `k` scales how much they move. Each segment is a beat
+ *  behind the one nearer the body and swings wider, so a wave rolls out to the tips (all whole cycles, so it loops cleanly). */
+const octo = (u, k) => {
+  const wave = (i, amp, ph = 0) => k * amp * S(u, 2, ph - 0.12 * i);
+  return {
+    body: { r: 0.6 * k * S(u), y: 4 * k * S(u, 2, 0.3) },
+    mantle: { r: 2 * k * S(u, 1, 0.1), y: 5 * k * S(u, 2), sx: 1 - 0.035 * k * S(u, 2), sy: 1 + 0.045 * k * S(u, 2) },
+    tL1: { r: wave(0, 6) }, tL2: { r: wave(1, 10) }, tL3: { r: wave(2, 16) },
+    tR1: { r: wave(0, 5, 0.5) }, tR2: { r: wave(1, 9, 0.5) }, tR3: { r: wave(2, 15, 0.5) },
+    curlR: { r: wave(1, 12, 0.25) }, tentW: { r: wave(0, 4, 0.7) }, tentacle: { r: wave(1, 10, 0.4) },
+  };
+};
 /** thigh and shin turns, plus foot turns that keep each foot level with the ground (feet hang from the shins) */
 const flatFeet = (l) => ({ thighL: { r: l.thighL }, shinL: { r: l.shinL }, footL: { r: -(l.thighL + l.shinL) },
   thighR: { r: l.thighR }, shinR: { r: l.shinR }, footR: { r: -(l.thighR + l.shinR) } });
@@ -129,6 +141,67 @@ const BOSSES2 = {
       stunned: [1, 6, (u) => ({ body: { r: -5 + S(u), y: -14 }, gunArm: { r: -14 }, clawArm: { r: -12 }, ...flatFeet({ thighL: 14, shinL: -26 + 3 * S(u), thighR: 8, shinR: -20 }) })],
     },
   },
+  nwarden: {
+    bones: [['body', 'root', 'rest'], ['gunArm', 'body', 'gunArm'], ['clawArm', 'body', 'clawArm']],
+    slots: [['clawArm', 'clawArm', 'clawArm'], ['rest', 'body', 'rest'], ['gunArm', 'gunArm', 'gunArm']],
+    animations: {
+      // a spinning top: it wobbles on its point
+      idle: [1.2, 12, (u) => ({ body: { r: 2.5 * S(u), y: 3 * S(u, 2) }, gunArm: { r: 4 * S(u, 1, 0.3) }, clawArm: { r: -4 * S(u, 1, 0.3) } })],
+      walk: [0.6, 12, (u) => ({ body: { r: 4 * S(u), y: 4 * S(u, 2) }, gunArm: { r: 6 * S(u, 2) }, clawArm: { r: -6 * S(u, 2) } })],
+      charge: [0.4, 6, (u) => ({ body: { r: 1.5 * S(u, 3), y: 10 }, gunArm: { r: 22 }, clawArm: { r: 16 } })],
+      stunned: [1, 6, (u) => ({ body: { r: -9 + 2 * S(u), y: -8 }, gunArm: { r: -16 }, clawArm: { r: -14 } })],
+      // spinning like a top: arms flung out level, wobbling on its point (the game turns the whole drawing round, see spin)
+      spin: [0.4, 8, (u) => ({ body: { r: 3 * S(u), y: 6 + 3 * S(u, 2) }, gunArm: { r: -38 + 3 * S(u, 2) }, clawArm: { r: 24 - 3 * S(u, 2) } })],
+    },
+  },
+  spore: {
+    bones: [['body', 'root', 'rest'], ['cap', 'body', 'cap'], ['gunArm', 'body', 'gunArm'], ['clawArm', 'body', 'clawArm'], ['legL', 'root', 'legL'], ['legR', 'root', 'legR']],
+    slots: [['legR', 'legR', 'legR'], ['clawArm', 'clawArm', 'clawArm'], ['rest', 'body', 'rest'], ['legL', 'legL', 'legL'], ['gunArm', 'gunArm', 'gunArm'], ['cap', 'cap', 'cap']],
+    animations: {
+      idle: [2.6, 12, (u) => ({ body: { r: 0.5 * S(u), y: 3 * S(u) }, cap: { r: 1.5 * S(u, 1, 0.3), y: 2 * S(u, 2) }, gunArm: { r: 4 * S(u, 1, 0.2) }, clawArm: { r: -4 * S(u, 1, 0.5) } })],
+      walk: [1.4, 12, (u) => ({ body: { r: 1.2 * S(u, 2), y: -6 * Math.abs(S(u)) }, cap: { r: 2.5 * S(u, 2, 0.2) }, legL: { r: 9 * S(u) }, legR: { r: -9 * S(u) }, gunArm: { r: 6 * S(u) }, clawArm: { r: -6 * S(u) } })],
+      // gathering spores: the cap lifts and shudders, the spore gun rises
+      charge: [0.5, 6, (u) => ({ body: { r: 2, y: 4 }, cap: { r: -3 + 2 * S(u, 4), y: 14 }, gunArm: { r: 22 }, clawArm: { r: 10 } })],
+      stunned: [1, 6, (u) => ({ body: { r: -4 + S(u), y: -10 }, cap: { r: 9, y: -8 }, gunArm: { r: -14 }, clawArm: { r: -12 } })],
+    },
+  },
+  marshal: {
+    bones: [['body', 'root', 'rest'], ['cannon', 'body', 'cannon'], ['head', 'body', 'head'], ['clawArm', 'body', 'clawArm']],
+    slots: [['rest', 'body', 'rest'], ['head', 'head', 'head'], ['clawArm', 'clawArm', 'clawArm'], ['cannon', 'cannon', 'cannon']],
+    animations: {
+      idle: [1.4, 8, (u) => ({ body: { y: 1.5 * Math.abs(S(u, 2)) }, cannon: { r: 1 * S(u) }, head: { r: 3 * S(u, 1, 0.3) }, clawArm: { r: -3 * S(u, 1, 0.5) } })],
+      walk: [0.5, 6, (u) => ({ body: { r: 0.6 * S(u, 2), y: 2.5 * Math.abs(S(u, 2)) }, cannon: { r: 1.5 * S(u, 2) }, head: { r: 2 * S(u, 2) }, clawArm: { r: 5 * S(u) } })],
+      // the long gun comes up to aim
+      charge: [0.5, 6, (u) => ({ body: { r: 1, y: 2 }, cannon: { r: 8, x: -4 * S(u, 4) }, head: { r: 5 }, clawArm: { r: 10 } })],
+      stunned: [1, 6, (u) => ({ body: { r: -2, y: -6 }, cannon: { r: -12 }, head: { r: -9 + 2 * S(u) }, clawArm: { r: -14 } })],
+    },
+  },
+  // Dust Scorpion: faces right. Its tail sways and coils to strike; its pincers snap.
+  scorpion: {
+    bones: [['body', 'root', 'rest'], ['tail', 'body', 'tail'], ['clawNear', 'body', 'clawNear'], ['clawFar', 'body', 'clawFar']],
+    slots: [['clawFar', 'clawFar', 'clawFar'], ['tail', 'tail', 'tail'], ['rest', 'body', 'rest'], ['clawNear', 'clawNear', 'clawNear']],
+    animations: {
+      idle: [2, 12, (u) => ({ body: { r: 0.6 * S(u), y: 3 * S(u) }, tail: { r: 4 * S(u, 1, 0.2) }, clawNear: { r: 3 * S(u, 1, 0.4) }, clawFar: { r: -3 * S(u, 1, 0.1) } })],
+      // a scuttle: the body bobs fast, claws swing alternately
+      walk: [0.6, 8, (u) => ({ body: { r: 1.2 * S(u, 2), y: 4 * Math.abs(S(u, 2)) }, tail: { r: 3 * S(u, 1, 0.3) }, clawNear: { r: 7 * S(u) }, clawFar: { r: -7 * S(u) } })],
+      // the tail coils back, ready to fire; pincers raised
+      charge: [0.5, 6, (u) => ({ body: { r: -2, y: 4 }, tail: { r: 14 + 2 * S(u, 3) }, clawNear: { r: 16 }, clawFar: { r: 12 } })],
+      stunned: [1, 6, (u) => ({ body: { r: 3 + S(u), y: -10 }, tail: { r: -18 }, clawNear: { r: -14 }, clawFar: { r: -10 } })],
+    },
+  },
+  icebreaker: {
+    bones: [['hull', 'root', 'rest'], ['prow', 'hull', 'prow'], ['turret', 'hull', 'turret'], ['hatch', 'hull', 'hatchOpen']],
+    slots: [['rest', 'hull', 'rest'], ['turret', 'turret', 'turret'], ['hatch', 'hatch', null], ['prow', 'prow', 'prow']],
+    animations: {
+      idle: [1.2, 8, (u) => ({ hull: { r: 0.4 * S(u), y: 2 * Math.abs(S(u, 2)) }, prow: { r: 1 * S(u) }, turret: { r: 4 * S(u, 1, 0.3) } })],
+      // rolling (the charge): tracks rumble, the hull pitches, the prow ploughs
+      walk: [0.5, 6, (u) => ({ hull: { r: 1.2 * S(u, 2), y: 4 * Math.abs(S(u, 2)) }, prow: { r: -3 + 2 * S(u, 2) }, turret: { r: -6 } })],
+      charge: [0.5, 6, (u) => ({ hull: { r: -4 + 0.6 * S(u, 4), y: 6 }, prow: { r: 6 }, turret: { r: -14 } })], // rears back before a ram
+      stunned: [1, 6, (u) => ({ hull: { r: 5 + 1.5 * S(u), y: -6 }, prow: { r: 8 }, turret: { r: 12 + 4 * S(u, 2) }, show: { hatch: 'hatchOpen' } })],
+    },
+  },
+  // the bucket wheel spins (clockwise, so the buckets scoop up the digging face): the sheet's front-on wheel, squashed a little
+  // by its parent bone to the angle the body is drawn at, turning behind the arm's end plate
   dredger: {
     bones: [['hull', 'root', 'rest'], ['wheelTilt', 'hull', 'spinWheel'], ['wheelSpin', 'wheelTilt', 'spinWheel'], ['arm', 'hull', 'armFront'], ['engine', 'hull', 'engineHot']],
     boneScale: { wheelTilt: [0.95, 1] },
@@ -187,16 +260,30 @@ const BOSSES2 = {
       }],
     },
   },
+  // An octopus: a wave rolls down each tentacle from base to tip (each segment a beat behind the one before, and swinging
+  // wider), the tips curl, and the mantle breathes (squashing and stretching like a jet pulse) and bobs on its skirt.
   kraken: {
-    bones: [['body', 'root', 'rest'], ['tentL', 'body', 'tentL'], ['tentacle', 'body', 'tentacle'], ['eye1', 'body', 'eyesShut'], ['eye2', 'body', 'eyesShut2']],
-    slots: [['tentacle', 'tentacle', 'tentacle'], ['rest', 'body', 'rest'], ['tentL', 'tentL', 'tentL'], ['eye1', 'eye1', null], ['eye2', 'eye2', null]],
+    bones: [['body', 'root', 'rest'], ['mantle', 'body', 'mantle'], ['eye1', 'mantle', 'eyesShut'], ['eye2', 'mantle', 'eyesShut2'],
+      ['tL1', 'body', 'tL1'], ['tL2', 'tL1', 'tL2'], ['tL3', 'tL2', 'tL3'], ['tR1', 'body', 'tR1'], ['tR2', 'tR1', 'tR2'], ['tR3', 'tR2', 'tR3'],
+      ['curlR', 'body', 'curlR'], ['tentW', 'body', 'tentW'], ['tentacle', 'body', 'tentacle']],
+    slots: [['tentacle', 'tentacle', 'tentacle'], ['tL3', 'tL3', 'tL3'], ['tL2', 'tL2', 'tL2'], ['tL1', 'tL1', 'tL1'],
+      ['tR3', 'tR3', 'tR3'], ['tR2', 'tR2', 'tR2'], ['tR1', 'tR1', 'tR1'], ['curlR', 'curlR', 'curlR'], ['rest', 'body', 'rest'],
+      ['tentW', 'tentW', 'tentW'], ['mantle', 'mantle', 'mantle'], ['eye1', 'eye1', null], ['eye2', 'eye2', null]],
     animations: {
-      idle: [2.4, 12, (u) => ({ body: { r: 1 * S(u), y: 6 * S(u) }, tentL: { r: 6 * S(u, 1, 0.2) }, tentacle: { r: 10 * S(u, 1, 0.5) } })],
-      walk: [2.4, 12, (u) => ({ body: { r: 1 * S(u), y: 6 * S(u) }, tentL: { r: 8 * S(u, 2) }, tentacle: { r: 14 * S(u, 2, 0.5) } })],
-      // a tentacle rears up to slam
-      charge: [0.6, 6, (u) => ({ body: { r: -2, y: 10 }, tentL: { r: -26 + 3 * S(u, 2) }, tentacle: { r: -30 } })],
-      // eyes shuttered (the shield)
-      stunned: [2.4, 12, (u) => ({ body: { y: 3 * S(u) }, tentL: { r: 4 * S(u) }, tentacle: { r: 6 * S(u) }, show: { eye1: 'eyesShut', eye2: 'eyesShut2' } })],
+      idle: [3.2, 32, (u) => octo(u, 1)],
+      walk: [2.4, 24, (u) => octo(u, 1.4)],
+      // a tentacle rears up to slam: the left arm and the clawed one lift, the mantle draws back
+      charge: [0.6, 12, (u) => {
+        const o = octo(u * 0.25, 0.4);
+        return { ...o, body: { r: -2, y: 10 }, mantle: { r: -4, y: 6, sx: 0.96, sy: 1.06 },
+          tL1: { r: -24 + 2 * S(u, 2) }, tL2: { r: -18 + 3 * S(u, 2, 0.1) }, tL3: { r: -30 + 5 * S(u, 2, 0.2) }, tentacle: { r: -30 + 2 * S(u, 2) },
+          tR1: { r: 10 }, tR2: { r: 14 + 3 * S(u, 2, 0.1) }, tR3: { r: 22 + 5 * S(u, 2, 0.2) } };
+      }],
+      // eyes shuttered (the shield): the tentacles go slack and drift, the mantle sags
+      stunned: [2.4, 16, (u) => ({ ...octo(u, 0.35), body: { y: -4 + 3 * S(u) }, mantle: { r: 3, y: -8, sx: 1.04, sy: 0.95 },
+        tL1: { r: 14 + 2 * S(u) }, tL2: { r: 12 + 3 * S(u, 1, 0.15) }, tL3: { r: 16 + 4 * S(u, 1, 0.3) },
+        tR1: { r: -10 - 2 * S(u) }, tR2: { r: -14 - 3 * S(u, 1, 0.15) }, tR3: { r: -18 - 4 * S(u, 1, 0.3) },
+        show: { eye1: 'eyesShut', eye2: 'eyesShut2' } })],
     },
   },
   albatross: {
@@ -296,6 +383,7 @@ function build2(name) {
         const t = (bonesAnim[b] ??= {});
         (t.rotate ??= []).push({ time, value: r2(v.r ?? 0) });
         if ('y' in v || 'x' in v) (t.translate ??= []).push({ time, x: r2(v.x ?? 0), y: r2(v.y ?? 0) });
+        if ('sx' in v || 'sy' in v) (t.scale ??= []).push({ time, x: Math.round((v.sx ?? 1) * 1000) / 1000, y: Math.round((v.sy ?? 1) * 1000) / 1000 });
       }
     }
     // swapped pieces: shown for the whole animation; every other slot that can swap goes back to its rest picture

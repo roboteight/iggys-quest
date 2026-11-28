@@ -121,18 +121,18 @@
    "attachments": {
     "clawArm": {
      "clawArm": {
-      "x": 108.5,
-      "y": -51,
-      "width": 259,
-      "height": 164
+      "x": 99,
+      "y": -46.5,
+      "width": 278,
+      "height": 173
      }
     },
     "footR": {
      "footR": {
       "x": 14.5,
-      "y": -10,
+      "y": -0.5,
       "width": 199,
-      "height": 62
+      "height": 81
      }
     },
     "shinR": {
@@ -146,25 +146,25 @@
     "thighR": {
      "thighR": {
       "x": 0.5,
-      "y": -13,
+      "y": -16.5,
       "width": 157,
-      "height": 40
+      "height": 121
      }
     },
     "rest": {
      "rest": {
       "x": 28,
-      "y": 521,
+      "y": 500.5,
       "width": 612,
-      "height": 514
+      "height": 555
      }
     },
     "footL": {
      "footL": {
       "x": -11,
-      "y": -37.5,
+      "y": -18,
       "width": 172,
-      "height": 77
+      "height": 116
      }
     },
     "shinL": {
@@ -177,10 +177,10 @@
     },
     "thighL": {
      "thighL": {
-      "x": 17,
-      "y": -14.5,
-      "width": 108,
-      "height": 43
+      "x": 10.5,
+      "y": -37,
+      "width": 121,
+      "height": 88
      }
     },
     "gunArm": {

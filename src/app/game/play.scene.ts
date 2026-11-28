@@ -201,6 +201,8 @@ interface BossState {
   timer: number; cd: number; attack: BossAttack; stomped: boolean; touchCD: number; said: number;
   /** an attack it follows up with straight after this one (Grandfather Gloom stomps on Iggy once he has reeled him in) */
   next?: BossAttack;
+  /** the Neon Warden's top spin: seconds of spraying left, the next shot's direction and timer, and the turn on its axis */
+  spin?: { t: number; a: number; next: number; turn: number; rate: number; arms: number };
   /** the lunge in progress: where it stops and how fast it goes */
   dashTo?: number; dashV?: number;
   /** its energy shield, if it has one: hits left, whether it's up, and seconds until it comes back */
@@ -210,7 +212,8 @@ interface BossState {
   /** the boss's Spine skeleton (if it has one), drawn in place of `sprite`, which then only carries its state */
   spine?: BossSpine;
 }
-interface BossShot { img: Phaser.GameObjects.Image; vx: number; vy: number; g: number; mortar: boolean; pour?: boolean }
+/** a boss's shot (`torp`: one of the Brass Kraken's torpedoes, turned to point the way it's going) */
+interface BossShot { img: Phaser.GameObjects.Image; vx: number; vy: number; g: number; mortar: boolean; pour?: boolean; torp?: boolean }
 /** molten metal on the arena floor: a pool from the ladle (burns out after `t` seconds) or a channel (t = Infinity) */
 interface Slag { x0: number; x1: number; t: number; gfx: Phaser.GameObjects.Graphics }
 /** the Forgemaster's three golden locks, on its chest (sheet px on forgemaster.webp; its feet are at 520, 700) */
@@ -227,12 +230,15 @@ const CHEAT_LEN = Math.max(...Object.values(CHEATS).flat().map((w) => w.length))
 const BOSS_ROOM = 110;
 /** points for a Perfect run (on top of the all-breadboards bonus) */
 const PERFECT_BONUS = 5000;
-interface BossWave { img: Phaser.GameObjects.Image; vx: number; high?: boolean }
+/** a shockwave along the floor (`tsunami`: the Brass Kraken's wall of water, taller, throwing spray as it rolls) */
+interface BossWave { img: Phaser.GameObjects.Image; vx: number; high?: boolean; tsunami?: boolean; t?: number }
 /** a saw blade from the Dune Dredger's bucket wheel, rolling along the floor (`hop` makes it bounce as it goes) */
 interface Saw { img: Phaser.GameObjects.Image; vx: number; t: number; hop: boolean }
 /** Grandfather Gloom's harpoon on its cable: `back` once it is being reeled in, `hit` once it has struck Iggy, `hooked` while it
  *  is dragging him in (for at most `hookT` more seconds) */
 interface Harpoon { img: Phaser.GameObjects.Image; vx: number; vy: number; out: number; back: boolean; hit: boolean; hooked: boolean; hookT: number; rope: Phaser.GameObjects.Graphics }
+/** the Brass Kraken's tentacle ends (bones of its rig, tools/kraken2-spine.mjs): a splash wherever one breaks the water */
+const KRAKEN_TIPS = ['upLTip', 'midLTip', 'upRTip', 'clawRTip', 'chainLTip', 'lowLTip', 'frontRTip', 'lowRTip', 'frontC4'];
 /** a hooked Iggy is let go this far (game px) from Gloom's middle, so he lands in front of him rather than in him */
 const HARPOON_LET_GO = 150;
 /** the harpoon's point and the back of its head on Gloom's cannon, in the cannonFore bone's units (sheet px from its pivot) */
@@ -322,6 +328,14 @@ export class PlayScene extends Phaser.Scene {
   private bossWaves: BossWave[] = [];
   private saws: Saw[] = [];
   private harpoons: Harpoon[] = [];
+  /** where each of the Kraken's tentacle ends was last frame, and when its next ripple comes */
+  private krakenTipY: Record<string, number> = {};
+  private krakenRipple = 0;
+  /** the Kraken's height in the water (game px, + is lower) and how fast it's changing */
+  private krakenRise = 0;
+  private krakenRiseV = 0;
+  /** seconds left of the Kraken's dive: it sinks out of sight while its tentacles slam down from above */
+  private krakenDive = 0;
   private bossAmmoT = 8;
   private nextX = 0;
   private lastTop = 400;
@@ -485,6 +499,8 @@ export class PlayScene extends Phaser.Scene {
     for (const k of [...Array.from({ length: 6 }, (_, i) => `f${i}`), 'glide']) this.load.image(`foe-magpie-${k}`, `foes/magpie-${k}.png`); // its wingbeat (tools/magpie-cut.py)
     this.load.image('foe-bomb', 'foes/bomb.png');
     if (levelById(this.registry.get('level')).style === 'dunes') this.load.image('dredger-saw', 'foes/dredger-saw.png'); // its bucket wheel, as a flung saw
+    if (levelById(this.registry.get('level')).style === 'locks') this.load.image('kraken-torpedo', 'foes/kraken-torpedo.png'); // what it fires (tools/kraken2-arm.py)
+    if (levelById(this.registry.get('level')).style === 'locks') this.load.image('kraken-arm', 'foes/kraken-arm.png'); // the clawed tentacle it thrusts up from below (tools/kraken2-arm.py)
     if (levelById(this.registry.get('level')).style === 'hollow') this.load.image('gloom-harpoon', 'foes/gloom-harpoon.png'); // the head of his harpoon (tools/gloom-harpoon.py)
     this.load.image('foe-copycat-down', 'foes/copycat-down.png');
     const style = levelById(this.registry.get('level')).style;
@@ -522,6 +538,10 @@ export class PlayScene extends Phaser.Scene {
     this.switchPlaced = false;
     this.pools.forEach((p) => { p.gfx.destroy(); p.collider.destroy(); p.zone.destroy(); });
     this.pools = [];
+    this.krakenTipY = {};
+    this.krakenRise = 0;
+    this.krakenRiseV = 0;
+    this.krakenDive = 0;
     this.inWater = false;
     this.sliding = false;
     this.stormCD = 14;
@@ -1462,10 +1482,51 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
+  /** A boss's shot picture: the glowing orb, or for the Brass Kraken a torpedo (scaled to about the orb's size). */
+  private bossShotImage(x: number, y: number, big = false) {
+    const torp = this.level.style === 'locks' && this.textures.exists('kraken-torpedo');
+    const img = this.add.image(x, y, torp ? 'kraken-torpedo' : 'boss-orb').setDepth(9).setScale(torp ? (big ? 0.4 : 0.32) : big ? 1.3 : 1);
+    return { img, torp };
+  }
+
   private fireBossShot(x: number, y: number, tx: number, ty: number, speed: number) {
     const a = Math.atan2(ty - y, tx - x);
-    const img = this.add.image(x, y, 'boss-orb').setDepth(9);
-    this.bossShots.push({ img, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, g: 0, mortar: false });
+    const { img, torp } = this.bossShotImage(x, y);
+    this.bossShots.push({ img, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, g: 0, mortar: false, torp });
+  }
+
+  /** The Neon Warden's top spin: winding up while it telegraphs, then spraying shots in a spiral as it skates at Iggy, then
+   *  spinning down to face front again. Reduced motion keeps the shots but not the turning drawing. */
+  private updateSpin(b: BossState, edt: number, face: number, lo: number, hi: number) {
+    const sp = b.spin!, s = b.sprite, winding = b.state === 'telegraph' && b.attack === 'spin';
+    if (b.state === 'stagger' || b.state === 'dead') sp.t = 0; // knocked off its point: the spray stops
+    if (sp.t <= 0 && !winding) b.spine?.force(null);
+    const want = sp.t > 0 ? 2.6 : winding ? 2.6 * (1 - Math.max(0, b.timer) / 0.9) : 0; // turns a second
+    sp.rate += (want - sp.rate) * Math.min(1, edt * (want > sp.rate ? 3 : 2));
+    sp.turn += sp.rate * Math.PI * 2 * edt;
+    if (sp.t > 0) {
+      sp.t -= edt;
+      sp.next -= edt;
+      const mx = s.x, my = s.y + b.def.muzzle[1], fast = 1 + 0.35 * this.bossTier();
+      while (sp.next <= 0) {
+        for (let k = 0; k < sp.arms; k++) {
+          const a = sp.a + (Math.PI * 2 * k) / sp.arms;
+          this.fireBossShot(mx, my, mx + Math.cos(a) * 100, my + Math.sin(a) * 100, 175 * fast);
+        }
+        sp.a += 0.52;
+        sp.next += 0.11;
+        if (Math.random() < 0.3) this.sfx.bossFire();
+      }
+      s.x = Phaser.Math.Clamp(s.x + face * b.def.speed * 0.9 * edt, lo, hi); // skating at him on its point
+      if (!this.reduced && Math.random() < edt * 25) this.debris(s.x, this.arenaTop - 4, 'spark', 1, 0.6);
+    }
+    // spun down: settle facing front (the nearest whole turn), then stop
+    if (sp.t <= 0 && !winding && sp.rate < 0.35) {
+      const full = Math.round(sp.turn / (Math.PI * 2)) * Math.PI * 2;
+      sp.turn += (full - sp.turn) * Math.min(1, edt * 6);
+      if (Math.abs(full - sp.turn) < 0.02) { b.spin = undefined; if (b.spine) b.spine.turn = 1; return; }
+    }
+    if (b.spine) b.spine.turn = this.reduced ? 1 : Math.cos(sp.turn);
   }
 
   /** The end of Grandfather Gloom's cannon right now (where the harpoon leaves and is reeled back to), in game px. */
@@ -1574,8 +1635,8 @@ export class PlayScene extends Phaser.Scene {
 
   private lobBossShot(x: number, y: number, tx: number) {
     const T = 0.95, g = 900;
-    const img = this.add.image(x, y, 'boss-orb').setDepth(9).setScale(1.3);
-    this.bossShots.push({ img, vx: (tx - x) / T, vy: (this.arenaTop - 8 - y - 0.5 * g * T * T) / T, g, mortar: true });
+    const { img, torp } = this.bossShotImage(x, y, true);
+    this.bossShots.push({ img, vx: (tx - x) / T, vy: (this.arenaTop - 8 - y - 0.5 * g * T * T) / T, g, mortar: true, torp });
   }
 
   private updateBoss(dt: number, edt: number) {
@@ -1592,6 +1653,8 @@ export class PlayScene extends Phaser.Scene {
       b.touchCD = Math.max(0, b.touchCD - edt);
       const [lo, hi] = this.bossRange(b);
       const face = px > s.x ? 1 : -1;
+      if (b.spin) this.updateSpin(b, edt, face, lo, hi);
+      if (this.level.style === 'locks') this.krakenWater(b, edt);
       if (b.state === 'intro') {
         if (b.timer <= 0) b.state = 'walk';
       } else if (b.state === 'walk') {
@@ -1627,6 +1690,16 @@ export class PlayScene extends Phaser.Scene {
           if (b.attack === 'charge') this.sayOnce('ram', `${b.def.name} is rearing back to ram you. Back away!`);
           if (b.attack === 'saw') this.sayOnce('saw', `${b.def.name} is revving its bucket wheel! It flings spinning saw blades along the floor: jump them.`);
           if (b.attack === 'stomp') s.y = this.arenaTop - 14;
+          if (b.attack === 'spin') {
+            b.timer = 0.9 - 0.1 * tier; // winding up: it starts to turn, faster and faster
+            b.spin = { t: 0, a: 0, next: 0, turn: 0, rate: 0, arms: 1 };
+            b.spine?.force('spin');
+            this.sayOnce('spin', `${b.def.name} is spinning up like a top! It sprays shots in a spiral as it skates at you: keep moving through the gaps.`);
+          }
+          if (b.attack === 'lash') {
+            this.krakenDive = b.timer + 0.5; // it dives during the wind-up; bossAttack keeps it under while the tentacles come down
+            this.sayOnce('dive', `${b.def.name} dives out of sight! Its claws will come up from below: watch the floor for red bars.`);
+          }
           if (b.attack === 'harpoon') {
             b.timer = 0.9 - 0.1 * tier; // (the cannon takes four clicks to come level)
             b.spine?.force('aim');
@@ -1696,6 +1769,14 @@ export class PlayScene extends Phaser.Scene {
       sh.img.x += sh.vx * edt;
       sh.img.y += sh.vy * edt;
       sh.vy += sh.g * edt;
+      if (sh.torp) {
+        sh.img.rotation = Math.atan2(sh.vy, sh.vx); // nose first
+        if (!this.reduced && Math.random() < edt * 18) { // a trail of bubbles off the propeller
+          const bx = sh.img.x - Math.cos(sh.img.rotation) * 22, by = sh.img.y - Math.sin(sh.img.rotation) * 22;
+          const bub = this.add.circle(bx, by, 1.5 + Math.random() * 2, 0xd8fff0, 0.8).setDepth(8.9);
+          this.tweens.add({ targets: bub, y: by - 10, alpha: 0, scale: 1.6, duration: 420, onComplete: () => bub.destroy() });
+        }
+      }
       let gone = sh.img.x < camX - 40 || sh.img.x > camX + W + 40 || sh.img.y < -40;
       if (!gone && Math.hypot(sh.img.x - body.center.x, sh.img.y - body.center.y) < 18) {
         this.hit('enemy');
@@ -1730,9 +1811,15 @@ export class PlayScene extends Phaser.Scene {
     });
     this.bossWaves = this.bossWaves.filter((w) => {
       w.img.x += w.vx * edt;
-      let gone = w.img.x < camX - 40 || w.img.x > camX + W + 40;
-      const inLine = w.high ? body.top < this.arenaTop - 32 && body.bottom > this.arenaTop - 78 : body.bottom > this.arenaTop - 22; // (ducking clears a high sweep)
-      if (!gone && Math.abs(body.center.x - w.img.x) < 20 && inLine) this.hit('enemy');
+      let gone = w.img.x < camX - 60 || w.img.x > camX + W + 60;
+      if (w.tsunami) {
+        // a wall of water: taller than a shockwave, swaying as it rolls and throwing spray off its crest
+        w.t = (w.t ?? 0) + edt;
+        if (!this.reduced) w.img.setScale(w.img.scaleX < 0.99 ? w.img.scaleX : 1, (w.img.scaleX < 0.99 ? w.img.scaleX : 1) * (1 + 0.08 * Math.sin(w.t * 9)));
+        if (!this.reduced && Math.random() < edt * 9) this.splash(w.img.x + Math.sign(w.vx) * 22, this.arenaTop - w.img.displayHeight * 0.85, 0.35, false);
+      }
+      const inLine = w.high ? body.top < this.arenaTop - 32 && body.bottom > this.arenaTop - 78 : body.bottom > this.arenaTop - (w.tsunami ? 46 : 22); // (ducking clears a high sweep)
+      if (!gone && Math.abs(body.center.x - w.img.x) < (w.tsunami ? 30 : 20) && inLine) this.hit('enemy');
       if (gone) w.img.destroy();
       return !gone;
     });
@@ -1809,6 +1896,17 @@ export class PlayScene extends Phaser.Scene {
       b.cd = Math.max(b.cd, 1.4);
     } else if (b.attack === 'harpoon') {
       this.fireHarpoon(b, tier);
+    } else if (b.attack === 'lash') {
+      this.krakenLash(b, (enraged ? 2 : 1) + (tier > 0.8 ? 1 : 0));
+    } else if (b.attack === 'spin') {
+      // spinning flat out: shots go round in a spiral (two arms of it when it's enraged, three late in the game)
+      const sp = (b.spin ??= { t: 0, a: 0, next: 0, turn: 0, rate: 0, arms: 1 });
+      sp.t = (enraged ? 2.4 : 1.8) + 0.4 * tier;
+      sp.a = Math.random() * Math.PI * 2;
+      sp.next = 0;
+      sp.arms = (enraged ? 2 : 1) + (tier > 0.6 ? 1 : 0);
+      b.cd = Math.max(b.cd, sp.t + 0.5);
+      this.sfx.bossCharge(true);
     } else if (b.attack === 'pour') {
       // the ladle (on its far side) flings molten metal over its shoulder, onto where Iggy stands and either side of him
       const sign = s.flipX ? -1 : 1, lx = s.x + 40 * sign + 228 * sign, ly = s.y - 190;
@@ -1842,9 +1940,19 @@ export class PlayScene extends Phaser.Scene {
       this.sfx.bossStomp();
       if (!this.reduced) this.cameras.main.shake(260, 0.01);
       this.dust(s.x, this.arenaTop, 10, 90, 20, 1.8);
+      // the Brass Kraken heaves the water instead: a tsunami rolls out along the walkway (jump it)
+      const wet = this.level.style === 'locks' && this.textures.exists('boss-tsunami');
       for (const dir of [-1, 1]) {
-        const img = this.add.image(s.x + dir * 60, this.arenaTop - 14, 'boss-wave').setDepth(9).setFlipX(dir < 0);
-        this.bossWaves.push({ img, vx: dir * (enraged ? 330 : 260) });
+        const x0 = s.x + (wet ? (BossSpine.def('locks')?.dx ?? 0) : 0) + dir * 60;
+        const img = wet
+          ? this.add.image(x0, this.arenaTop + 4, 'boss-tsunami').setOrigin(0.5, 1).setDepth(9).setFlipX(dir < 0).setScale(this.reduced ? 1 : 0.4)
+          : this.add.image(x0, this.arenaTop - 14, 'boss-wave').setDepth(9).setFlipX(dir < 0);
+        if (wet && !this.reduced) this.tweens.add({ targets: img, scale: 1, duration: 350, ease: 'Back.easeOut' }); // (it rears up)
+        this.bossWaves.push({ img, vx: dir * (enraged ? 330 : 260) * (wet ? 0.9 : 1), tsunami: wet, t: 0 });
+      }
+      if (wet) {
+        this.splash(s.x + (BossSpine.def('locks')?.dx ?? 0), this.arenaTop + 30, 1.6);
+        this.sayOnce('tsunami', `${b.def.name} heaves the water: a tsunami rolls along the walkway. Jump over it!`);
       }
       b.state = 'stagger';
       b.timer = 2;
@@ -1881,13 +1989,51 @@ export class PlayScene extends Phaser.Scene {
       if (!this.reduced) this.tweens.add({ targets: mark, alpha: 0.35, duration: 160, yoyo: true, repeat: -1 });
       this.time.delayedCall(450 + i * 110, () => {
         if (b.state === 'dead') { mark.destroy(); return; }
-        const img = this.add.image(x, -30, 'boss-orb').setDepth(9).setScale(1.3);
-        this.bossShots.push({ img, vx: 0, vy: 120, g: 900, mortar: true });
+        const { img, torp } = this.bossShotImage(x, -30, true);
+        this.bossShots.push({ img, vx: 0, vy: 120, g: 900, mortar: true, torp });
       });
       this.time.delayedCall(1500 + i * 110, () => mark.destroy());
     });
     this.sfx.bossMortar();
     this.sayOnce('rain', 'Shells are falling from the sky! Stay off the red marks on the ground.');
+  }
+
+  /** The Brass Kraken's claws burst up from below: each one marks the floor where Iggy is standing a moment before it comes
+   *  up through the water (or out of the walkway), snaps there, and sinks back down. It's drawn behind the roofs and the water,
+   *  so only the part that has broken through shows. */
+  private krakenLash(b: BossState, n: number) {
+    this.sayOnce('lash', `${b.def.name} is reaching up from below! A claw bursts up wherever a red bar marks the floor: step off it.`);
+    const REACH = 170; // how far above the floor the claw comes up (game px)
+    for (let i = 0; i < n; i++) {
+      this.time.delayedCall(i * 520, () => {
+        if (b.state === 'dead' || this.over) return;
+        const x = Phaser.Math.Clamp(this.body.center.x, this.camLock! + 40, this.camLock! + W - 40), floor = this.arenaTop;
+        const mark = this.add.rectangle(x, floor - 3, 84, 10, 0xff2a1a, 0.85).setDepth(8).setStrokeStyle(this.hc ? 3 : 2, this.hc ? 0xffffff : 0xffe08a, 1);
+        if (!this.reduced) this.tweens.add({ targets: mark, alpha: 0.35, duration: 140, yoyo: true, repeat: -1 });
+        this.sfx.bossCharge(true);
+        const key = this.textures.exists('kraken-arm') ? 'kraken-arm' : 'boss-orb';
+        // (the picture hangs claw-down: turned over, the claw is at the top)
+        const arm = this.add.image(x, H + 20, key).setOrigin(0.5, 0).setFlipY(true).setDepth(4.5).setScale(0.62).setFlipX(Math.random() < 0.5);
+        const pool = this.pools.find((p) => x > p.x0 && x < p.x1); // between the piers it comes up out of the water
+        this.tweens.add({
+          targets: arm, y: floor - REACH, delay: 620, duration: this.reduced ? 1 : 190, ease: 'Quad.easeOut',
+          onComplete: () => {
+            mark.destroy();
+            if (b.state === 'dead' || this.over) { arm.destroy(); return; }
+            this.sfx.bossStomp();
+            if (!this.reduced) this.cameras.main.shake(140, 0.007);
+            if (pool) this.splash(x, pool.surface, 1.6);
+            else { this.dust(x, floor, 6, 50, 22, 1.3); this.debris(x, floor, 'spark', this.reduced ? 2 : 6, 1); }
+            const body = this.body;
+            if (Math.abs(body.center.x - x) < 40 && body.bottom > floor - REACH) this.hit('enemy');
+            this.tweens.add({ targets: arm, y: H + 20, delay: 380, duration: this.reduced ? 1 : 420, ease: 'Quad.easeIn', onComplete: () => arm.destroy() });
+          },
+        });
+      });
+    }
+    // it stays under until the last claw has sunk back, then comes up before its next attack
+    this.krakenDive = Math.max(this.krakenDive, 0.62 + 0.19 + 0.38 + 0.42 + (n - 1) * 0.52);
+    b.cd = Math.max(b.cd, this.krakenDive + 0.9);
   }
 
   /** The line under the boss's health bar: its shield, and for the Forgemaster its locks and stage. */
@@ -3681,6 +3827,66 @@ export class PlayScene extends Phaser.Scene {
   }
 
   // ------------------------------------------------------------------ effects
+  /** Water thrown up where something breaks the surface at (x, y): a ring spreading on the surface and droplets arcing up and
+   *  falling back, more and higher with `k` (about 0.4 for a ripple, 1 for Iggy jumping in, 1.6 for a tentacle slam). With
+   *  reduced motion it's only the ring, fading where it is. */
+  private splash(x: number, y: number, k = 1, sound = true) {
+    if (sound) this.sfx.splash(k);
+    const col = this.hc ? 0xffffff : 0xd8fff0;
+    const ring = this.add.ellipse(x, y, 20 * k, 6 * k).setStrokeStyle(this.hc ? 3 : 2, col, 0.9).setDepth(12);
+    this.tweens.add({ targets: ring, ...(this.reduced ? {} : { scaleX: 3.4, scaleY: 2.2 }), alpha: 0, duration: 520 + 220 * k, onComplete: () => ring.destroy() });
+    if (this.reduced) return;
+    const n = Math.round(4 + 9 * k);
+    for (let i = 0; i < n; i++) {
+      const x0 = x + (Math.random() - 0.5) * 16 * k, vx = (Math.random() - 0.5) * 200 * k, vy = -(150 + Math.random() * 190) * Math.sqrt(k), t = -vy / 450; // (gone as it falls back into the water)
+      const d = this.add.circle(x0, y, 1.4 + Math.random() * 2 * Math.min(1.4, k), Math.random() < 0.3 ? 0xffffff : 0xa8f0dc, 0.9).setDepth(12);
+      this.tweens.addCounter({ from: 0, to: t, duration: t * 1000, onUpdate: (tw) => { const s = tw.getValue() ?? 0; d.x = x0 + vx * s; d.y = y + vy * s + 450 * s * s; }, onComplete: () => d.destroy() });
+    }
+  }
+
+  /** The water round the Brass Kraken: a splash wherever a tentacle or claw breaks the surface (going in or coming out), and
+   *  ripples now and then round its body. */
+  private krakenWater(b: BossState, dt: number) {
+    const pool = this.pools.find((p) => b.sprite.x > p.x0 - 300 && b.sprite.x < p.x1 + 300);
+    if (!pool || !b.spine) return;
+    const surf = pool.surface;
+    // rising and sinking: a slow swell as it floats, surging up out of the water to attack, sunk low behind its shield
+    // diving: it goes right under (and fades from sight) while its tentacles come down from above, then bursts back up
+    this.krakenDive = Math.max(0, this.krakenDive - dt);
+    const diving = this.krakenDive > 0;
+    const winding = b.state === 'telegraph' && !diving, shielded = !!b.shield?.up && b.state !== 'telegraph';
+    const want = this.reduced ? 0 : diving ? 330 : (winding ? -34 : shielded ? 16 : 0) + 14 * Math.sin(this.t * 0.8) + 5 * Math.sin(this.t * 2.1);
+    const was = this.krakenRise;
+    this.krakenRiseV += ((want - this.krakenRise) * 9 - this.krakenRiseV * 4.5) * dt; // (a damped spring: it surges and settles)
+    this.krakenRise += this.krakenRiseV * dt;
+    b.spine.rise = this.krakenRise;
+    // out of sight once it's under (with reduced motion it doesn't sink: it fades out and back where it is)
+    const fadeTo = this.reduced ? (diving ? 0 : 1) : Phaser.Math.Clamp(1 - (this.krakenRise - 60) / 200, 0, 1);
+    b.spine.fade += (fadeTo - b.spine.fade) * Math.min(1, dt * (this.reduced ? 5 : 12));
+    // the water closing over it as it goes under, and thrown up as it comes back
+    if ((was < 90) !== (this.krakenRise < 90) && !this.reduced) {
+      const cx = b.sprite.x + (BossSpine.def('locks')?.dx ?? 0);
+      for (const dx of [-120, 0, 120]) if (cx + dx > pool.x0 + 10 && cx + dx < pool.x1 - 10) this.splash(cx + dx, surf, 1.2, dx === 0);
+    }
+    if (this.krakenRiseV < -70 && Math.random() < dt * 14) { // surging up: water pours off it
+      const x = b.sprite.x + (BossSpine.def('locks')?.dx ?? 0) + (Math.random() - 0.5) * 260;
+      if (x > pool.x0 + 10 && x < pool.x1 - 10) this.splash(x, surf, 0.6, Math.random() < 0.3);
+    }
+    for (const bone of KRAKEN_TIPS) {
+      const p = b.spine.point(bone, 0, 0);
+      if (!p) continue;
+      const was = this.krakenTipY[bone];
+      this.krakenTipY[bone] = p.y;
+      if (was !== undefined && (was < surf) !== (p.y < surf) && p.x > pool.x0 && p.x < pool.x1) this.splash(p.x, surf, 0.55, Math.random() < 0.5);
+    }
+    this.krakenRipple -= dt;
+    if (this.krakenRipple <= 0) {
+      this.krakenRipple = 0.35 + Math.random() * 0.4;
+      const x = b.sprite.x + (BossSpine.def('locks')?.dx ?? 0) + (Math.random() - 0.5) * 360;
+      if (x > pool.x0 + 10 && x < pool.x1 - 10) this.splash(x, surf, 0.3 + Math.random() * 0.25, false);
+    }
+  }
+
   private dust(x: number, y: number, count: number, spread: number, rise: number, scale = 1) {
     const n = this.reduced ? Math.ceil(count / 2) : count;
     for (let i = 0; i < n; i++) {
@@ -4049,16 +4255,20 @@ export class PlayScene extends Phaser.Scene {
     this.emitHud(true);
   }
 
-  private hit(reason: 'pylon' | 'enemy' | 'blast' | 'fall') {
+  /** `drown`: he sank to the bottom of the water (Sunken Locks). Like a fall it puts him back at the checkpoint, but it always
+   *  costs a life: no suit or plating takes it for him. */
+  private hit(reason: 'pylon' | 'enemy' | 'blast' | 'fall' | 'drown') {
     if (this.over) return;
-    if (reason === 'fall') this.setDucked(false);
+    const drown = reason === 'drown';
+    if (reason === 'fall' || drown) this.setDucked(false);
     if (this.unstoppable) {
       // the cheat: shrug off hits; a fall costs nothing, it just puts him back at the checkpoint
-      if (reason === 'fall') this.announce(`Unstoppable: Iggy is back on his feet. ${this.respawn()}`);
+      if (reason === 'fall' || drown) this.announce(`Unstoppable: Iggy is back on his feet. ${this.respawn()}`);
       return;
     }
     if (reason === 'fall') this.losePerfect('Iggy fell');
-    if (reason !== 'fall') {
+    if (drown) this.losePerfect('Iggy sank');
+    if (reason !== 'fall' && !drown) {
       if (this.invuln > 0 || this.power.star > 0 || this.dashT > 0) return;
       this.losePerfect('Iggy was hit'); // (even if a shield takes it)
       if (this.boss && this.boss.state !== 'dead') this.bossHurtIggy = true;
@@ -4075,7 +4285,7 @@ export class PlayScene extends Phaser.Scene {
     const fell = reason === 'fall';
     const ouch = fell ? 'Iggy fell' : `${this.hitWord(reason)}!`;
     // the Gold Circuit's plating takes the first hit (or fall) itself, before the suit drops
-    if (this.suitIdx === SUITS.length - 1 && this.goldPlate) {
+    if (this.suitIdx === SUITS.length - 1 && this.goldPlate && !drown) {
       this.goldPlate = false;
       this.releaseHang();
       this.sfx.hurt();
@@ -4089,7 +4299,7 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
     // a hit or a fall knocks the suit down one level instead of costing a life; only the plain starting suit has nothing left to lose
-    if (this.suitIdx > 0) {
+    if (this.suitIdx > 0 && !drown) {
       const from = SUITS[this.suitIdx];
       this.releaseHang();
       this.suitIdx--;
@@ -4130,7 +4340,7 @@ export class PlayScene extends Phaser.Scene {
     this.rings = 0;
     const where = this.respawn();
     this.announce(
-      (reason === 'fall' ? `Iggy fell. ${this.lives} ${this.lives === 1 ? 'life' : 'lives'} left.` : `${this.hitWord(reason)}! ${this.lives} ${this.lives === 1 ? 'life' : 'lives'} left.`) +
+      (reason === 'fall' ? `Iggy fell. ${this.lives} ${this.lives === 1 ? 'life' : 'lives'} left.` : drown ? `Iggy sank to the bottom and his circuits flooded. ${this.lives} ${this.lives === 1 ? 'life' : 'lives'} left.` : `${this.hitWord(reason)}! ${this.lives} ${this.lives === 1 ? 'life' : 'lives'} left.`) +
         (lostSuit ? ` Back to the ${SUITS[0].name} suit.` : '') + ` ${where}`,
     );
     this.invuln = this.grace();
@@ -4581,16 +4791,20 @@ export class PlayScene extends Phaser.Scene {
       if (ground) this.airJumps = 1;
 
       const ramp = this.mode === 'endless' ? 1 + Math.min(0.5, Math.max(0, this.maxX) / 80000) : 1; // endless: the pace creeps up
-      // water (Sunken Locks): he sinks, walks the bottom slowly and jumps floatily
+      // water (Sunken Locks): he sinks slowly and jumps floatily, and reaching the bottom costs a life
       const wet = this.waterAt(body.center.x, body.center.y);
       if (!!wet !== this.inWater) {
+        const pool = wet ?? this.pools.find((p) => body.center.x > p.x0 - 20 && body.center.x < p.x1 + 20);
         this.inWater = !!wet;
         body.setGravityY(this.inWater ? -GRAVITY * 0.6 : 0);
-        if (this.inWater) { this.sfx.land(); this.dust(body.center.x, wet!.surface, 4, 30, 10, 1.2); }
-        this.sayOnce('water', 'In the water Iggy sinks and walks along the bottom. He moves slowly, his jumps are floaty, and his shots fizzle under water. Jump to climb out.');
+        // a splash going in (bigger the harder he lands) and a smaller one climbing out
+        if (pool) this.splash(body.center.x, pool.surface, this.inWater ? Phaser.Math.Clamp(Math.abs(body.velocity.y) / 380, 0.6, 1.4) : 0.45);
+        this.sayOnce('water', 'Iggy is sinking! In the water he moves slowly and his shots fizzle. If he sinks to the bottom his circuits flood and he loses a life: press Jump to swim up and out, as many times as it takes.');
       }
       if (this.inWater) {
-        if (body.velocity.y > 200) body.setVelocityY(200);
+        if (body.velocity.y > 90) body.setVelocityY(90); // sinking slowly: about a second to reach the bottom of a lock
+        // touching the bottom of the lock floods him
+        if (body.blocked.down && body.bottom >= wet!.floor - 4) { this.hit('drown'); return; }
         if (!this.reduced && Math.random() < dt * 4) this.dust(body.center.x, body.top, 1, 4, -20, 0.5); // bubbles
       }
       // dunes: slower uphill, quicker downhill
@@ -4696,6 +4910,16 @@ export class PlayScene extends Phaser.Scene {
         this.sfx.jump(this.looseNow());
         this.dust(body.center.x - this.wallDir * 11, body.center.y + 10, 4, 18, 10);
         this.debris(body.center.x - this.wallDir * 11, body.center.y, 'spark', this.reduced ? 1 : 4, 0.6);
+      }
+
+      // swimming: in the water every press of Jump is a stroke upwards, however many it takes to get out
+      if (this.jumpBuffer > 0 && this.inWater && this.coyote <= 0) {
+        body.setVelocityY(-(this.power.spring > 0 ? SPRING_JUMP : JUMP) * 0.7);
+        this.jumpBuffer = 0;
+        this.sfx.jump(this.looseNow());
+        this.dust(body.center.x, body.bottom, 3, 16, -10, 0.6); // bubbles
+        const w = this.waterAt(body.center.x, body.center.y);
+        if (w && body.top < w.surface + 14) this.splash(body.center.x, w.surface, 0.35, false); // (a stroke at the surface)
       }
 
       // jump

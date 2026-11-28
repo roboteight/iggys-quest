@@ -43,8 +43,9 @@ const RIGS: Partial<Record<LevelStyle, RigDef>> = {
   // (shrunk by about a sixth from 0.62, with its hit box and muzzle to match, so it doesn't fill the arena)
   dunes: { file: 'dredger', scale: 0.52, footDrop: 13, tilt: 9, facesRight: false, speed: 1, dx: 20, hit: { hw: 138, top: 214, bottom: 0, dx: 0 } },
   wind: { file: 'warden', scale: 0.27, footDrop: 2, facesRight: true, speed: 1 },
-  // the Brass Kraken: twice the size of the others, rising out of the lock with its tentacles across the walkway
-  locks: { file: 'kraken', scale: 0.56, footDrop: 84, facesRight: false, speed: 1, dx: -68, hit: { hw: 80, top: 200, bottom: 10, dx: -40 }, behind: true },
+  // the Brass Kraken (tools/kraken2-*): twice the size of the others, rising out of the lock with its tentacles across the walkway;
+  // its hit box is the mantle
+  locks: { file: 'kraken2', scale: 0.4, footDrop: 40, facesRight: false, speed: 1, dx: -68, hit: { hw: 82, top: 236, bottom: 60, dx: -48 }, behind: true },
   // the Iron Albatross: twice the size too, hovering at the deck; its bridge (the weak point) hangs at Iggy's height
   sky: { file: 'albatross', scale: 0.6, footDrop: -10, facesRight: false, speed: 1, dx: -40, hit: { hw: 90, top: 150, bottom: 10, dx: -150 } },
   // levels 4 to 7: all drawn facing right (or front-on)
@@ -116,6 +117,14 @@ export class BossSpine {
     return v;
   }
 
+  /** How far round it has turned on its own axis, as the cosine of the turn: 1 faces front, 0 is edge-on, -1 shows the other
+   *  side (drawn mirrored). Set each frame by a boss that spins like a top (the Neon Warden). */
+  turn = 1;
+  /** How far it has sunk (+) or risen (-) from its usual height, in game px: the Brass Kraken bobbing in the water. */
+  rise = 0;
+  /** How much of it shows (0 to 1): the Brass Kraken fading from sight as it dives. */
+  fade = 1;
+
   /** Copy the image's state onto the skeleton. `speed` scales the animation (the slower-enemies assist). */
   sync(speed: number) {
     const { img, spine, def } = this;
@@ -127,10 +136,10 @@ export class BossSpine {
     spine.animationState.timeScale = def.speed * speed;
     // the image faces left unless flipped
     const left = !img.flipX;
-    spine.setPosition(img.x + (def.dx ?? 0), img.y + def.footDrop * img.scaleY);
-    spine.setScale((left === def.facesRight ? -1 : 1) * def.scale * img.scaleX, def.scale * img.scaleY);
+    spine.setPosition(img.x + (def.dx ?? 0), img.y + def.footDrop * img.scaleY + this.rise);
+    spine.setScale((left === def.facesRight ? -1 : 1) * def.scale * img.scaleX * this.turn, def.scale * img.scaleY);
     spine.setAngle(img.angle + (def.tilt ?? 0) * (left ? 1 : -1));
-    spine.setAlpha(img.alpha);
+    spine.setAlpha(img.alpha * this.fade);
   }
 
   /** A short hot flash when it is hit (Spine tints can only darken, so it's a warm orange rather than white). */
@@ -143,8 +152,9 @@ export class BossSpine {
   hitBox(): { x0: number; x1: number; y0: number; y1: number } | undefined {
     const h = this.def.hit;
     if (!h) return undefined;
+    if (this.fade < 0.3) return { x0: 0, x1: 0, y0: -1e6, y1: -1e6 }; // gone under the water: nothing to hit
     const x = this.img.x + (h.dx ?? (this.def.dx ?? 0) * 0.4); // (the Kraken's head sits left of its middle)
-    return { x0: x - h.hw, x1: x + h.hw, y0: this.img.y - h.top * this.img.scaleY, y1: this.img.y - h.bottom }; // (lower when it kneels)
+    return { x0: x - h.hw, x1: x + h.hw, y0: this.img.y - h.top * this.img.scaleY + this.rise, y1: this.img.y - h.bottom + this.rise }; // (lower when it kneels)
   }
 
   destroy() {
