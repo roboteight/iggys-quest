@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
 import { Sheet } from './landing-data';
 import { Reveal } from './reveal';
 
@@ -105,6 +105,19 @@ export class Gallery {
   protected step(d: number) {
     const n = this.items().length;
     this.pick((this.index() + d + n) % n);
+  }
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
+
+  /** Show a figure picked from outside (the boss line-up): select it, bring the gallery into view and put focus on its thumbnail. */
+  select(file: string, smooth = true) {
+    const i = this.items().findIndex((it) => it.file === file);
+    if (i < 0) return;
+    this.pick(i);
+    afterNextRender(() => {
+      this.host.querySelector('.stage')?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
+      this.host.querySelectorAll<HTMLButtonElement>('.thumb')[i]?.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
   protected open(e: Event, s: Sheet) {
     e.preventDefault();

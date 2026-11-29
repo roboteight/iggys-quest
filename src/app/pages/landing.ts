@@ -148,8 +148,12 @@ import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, 
     .galleries { display: grid; gap: clamp(4rem, 10vh, 7rem); margin-top: 3.5rem; }
     .lineup { display: flex; align-items: flex-end; justify-content: center; margin: 3rem 0 0; padding: 0 1rem; list-style: none; height: clamp(10rem, 24vw, 20rem); }
     .lineup li { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; z-index: var(--z); }
-    .lineup img { height: var(--h); width: auto; max-width: 190%; object-fit: contain; object-position: bottom; filter: brightness(.55) drop-shadow(0 0 18px rgb(255 110 40 / .35)); transition: filter .3s; }
-    .lineup li:hover img { filter: brightness(1) drop-shadow(0 0 18px rgb(255 160 80 / .5)); }
+    .lineup button { display: flex; align-items: flex-end; justify-content: center; height: var(--h); max-width: 190%; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 12px; }
+    .lineup img { height: 100%; width: auto; max-width: 100%; object-fit: contain; object-position: bottom; filter: brightness(.55) drop-shadow(0 0 18px rgb(255 110 40 / .35)); transition: filter .3s; }
+    .lineup li:has(button:hover, button:focus-visible) { z-index: 30; }
+    .lineup button:hover img, .lineup button:focus-visible img { filter: brightness(1) drop-shadow(0 0 18px rgb(255 160 80 / .5)); }
+    .lineup button:focus-visible { outline: 3px solid var(--fire, #ffb347); outline-offset: 4px; }
+    @media (forced-colors: active) { .lineup button:focus-visible { outline-color: Highlight; } }
     .bosses .glow { position: absolute; inset: 20% 0 auto; height: 50%; background: radial-gradient(ellipse 50% 50% at 50% 60%, rgb(255 90 30 / .22), transparent 70%); pointer-events: none; }
 
     /* ways to play */
@@ -340,11 +344,11 @@ import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, 
           <h2 id="bosses-h" data-reveal>Every world ends<br>in a boss mech</h2>
           <p class="lede sub muted" data-reveal>Each one with its own attacks, its own music and its own very bad attitude.</p>
         </div>
-        <ul class="lineup" aria-hidden="true">
-          @for (b of lineup(); track b.file; let i = $index) { <li data-reveal [style.--i]="i" [style.--h]="lineupHeight(i)" [style.--z]="lineupZ(i)"><img [src]="'art/cut/' + b.file + '.webp'" alt="" loading="lazy"/></li> }
+        <ul class="lineup" aria-label="The bosses: pick one to see it in the gallery">
+          @for (b of lineup(); track b.file; let i = $index) { <li data-reveal [style.--i]="i" [style.--h]="lineupHeight(i)" [style.--z]="lineupZ(i)"><button type="button" (click)="bossGallery.select(b.file, motion())"><img [src]="'art/cut/' + b.file + '.webp'" alt="" loading="lazy"/><span class="visually-hidden">{{ b.name }}</span></button></li> }
         </ul>
         <div class="wrap galleries">
-          <app-gallery id="boss-gallery" title="The boss gallery" tagline="Pick a boss to see what you’re up against." [items]="bosses()" [style.--c]="'#ff7a3a'" (view)="show($event)" />
+          <app-gallery #bossGallery id="boss-gallery" title="The boss gallery" tagline="Pick a boss to see what you’re up against." [items]="bosses()" [style.--c]="'#ff7a3a'" (view)="show($event)" />
         </div>
       </section>
 
