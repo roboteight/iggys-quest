@@ -1,0 +1,59 @@
+/* The marketing pages (the landing page and the world select): a retro pulp sci-fi poster. Night-blue skies, Iggy's
+   fire orange, chrome headlines and the concept sheets' paper. Everything lives under .mk so the game's own pages keep
+   their look. Type: Big Shoulders Display (tall, condensed poster capitals) and Barlow (for reading). */
+.mk {
+  --night: #060914; --ink: #0c1224; --ink-2: #131b33; --line: rgb(180 200 255 / .16); --line-2: rgb(180 200 255 / .32);
+  --paper: #f1e7d0; --text: #eef1f8; --muted: #b5bdd2; --fire: #ff7a1a; --ember: #ffb347; --on-fire: #1a0a00;
+  --display: 'Big Shoulders Display Variable', 'Arial Narrow', Impact, system-ui, sans-serif;
+  --body: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bar: 4.25rem;
+  display: block; min-height: 100dvh; color: var(--text); background: var(--night); font: 1.08rem/1.6 var(--body); text-align: left;
+  overflow-x: clip;
+}
+:root:has(.mk) { scroll-padding-top: calc(var(--bar) + 1rem); background: #060914; }
+:root:has(.mk.motion) { scroll-behavior: smooth; }
+.mk h1, .mk h2, .mk h3 { font-family: var(--display); font-weight: 800; text-transform: uppercase; letter-spacing: .01em; line-height: .92; margin: 0; text-wrap: balance; }
+.mk p { text-wrap: pretty; }
+.mk a { color: inherit; }
+.mk .kicker { display: inline-flex; align-items: center; gap: .6rem; margin: 0 0 1rem; font: 700 .85rem/1 var(--body); letter-spacing: .28em; text-transform: uppercase; color: var(--ember); }
+.mk .kicker::before { content: ''; width: 2.2rem; height: 2px; background: currentColor; }
+/* the chrome-over-fire lettering of the box art's logo */
+.mk .chrome { color: #fff; background: linear-gradient(180deg, #ffffff 0%, #dfe6f4 38%, #8994ae 49%, #ffd27a 51%, #ff8a1f 74%, #b8400c 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 .06em 0 #1a0a00) drop-shadow(0 0 .35em rgb(255 122 26 / .35)); }
+.mk .lede { font-size: clamp(1.15rem, 1.6vw, 1.4rem); line-height: 1.5; color: var(--text); max-width: 40ch; }
+.mk .muted { color: var(--muted); }
+
+/* buttons */
+.mk .b { display: inline-flex; align-items: center; justify-content: center; gap: .6rem; min-height: 48px; padding: .7rem 1.4rem; box-sizing: border-box;
+  font: 700 1rem/1.1 var(--body); letter-spacing: .12em; text-transform: uppercase; text-decoration: none; cursor: pointer;
+  color: var(--text); background: rgb(12 18 36 / .6); border: 2px solid var(--line-2); border-radius: 999px; backdrop-filter: blur(6px); }
+.mk .b:hover { border-color: var(--text); background: rgb(30 40 70 / .7); }
+.mk .b.fire { color: var(--on-fire); background: linear-gradient(180deg, #ffc061, var(--fire)); border-color: transparent; box-shadow: 0 0 0 0 rgb(255 122 26 / .5), 0 10px 30px -8px rgb(255 122 26 / .6); }
+.mk .b.fire:hover { background: linear-gradient(180deg, #ffd78f, #ff9440); }
+.mk .b.big { min-height: 60px; padding-inline: 2.1rem; font-size: 1.12rem; }
+.mk .b.small { min-height: 44px; padding: .45rem 1rem; font-size: .85rem; }
+.mk .b .arrow { transition: translate .2s; }
+.mk .b:hover .arrow { translate: .25rem 0; }
+.mk.motion .b.fire.pulse { animation: mk-pulse 2.8s ease-out infinite; }
+@keyframes mk-pulse { 0% { box-shadow: 0 0 0 0 rgb(255 122 26 / .55), 0 10px 30px -8px rgb(255 122 26 / .6); } 70%, 100% { box-shadow: 0 0 0 18px rgb(255 122 26 / 0), 0 10px 30px -8px rgb(255 122 26 / .6); } }
+.mk a:focus-visible, .mk button:focus-visible { outline: 3px solid var(--ember); outline-offset: 3px; }
+
+/* reveals: the page is fully visible without them; .motion (script running, motion allowed) hides things until they scroll in */
+.mk.motion [data-reveal] { transition: opacity .9s cubic-bezier(.2, .7, .2, 1), translate .9s cubic-bezier(.2, .7, .2, 1), scale .9s cubic-bezier(.2, .7, .2, 1), filter .9s; transition-delay: calc(var(--i, 0) * 90ms); }
+.mk.motion [data-reveal]:not(.in) { opacity: 0; translate: 0 48px; }
+.mk.motion [data-reveal='left']:not(.in) { translate: -64px 0; }
+.mk.motion [data-reveal='right']:not(.in) { translate: 64px 0; }
+.mk.motion [data-reveal='zoom']:not(.in) { scale: .92; translate: 0 0; filter: blur(6px); }
+.mk.motion [data-reveal='fade']:not(.in) { translate: 0 0; }
+
+.mk-skip { position: fixed; z-index: 100; top: .5rem; left: .5rem; padding: .7rem 1rem; background: #fff; color: #000; font-weight: 700; border-radius: 8px; translate: 0 -200%; }
+.mk-skip:focus { translate: 0 0; }
+
+/* high contrast and forced colours: plain, solid and readable */
+:root[data-contrast='high'] .mk { --night: #000; --ink: #000; --ink-2: #000; --line: #fff; --line-2: #fff; --muted: #fff; --text: #fff; --ember: #ffd27a; }
+:root[data-contrast='high'] .mk .chrome { background: none; -webkit-text-fill-color: #fff; color: #fff; filter: none; }
+@media (forced-colors: active) {
+  .mk .chrome { background: none; -webkit-text-fill-color: CanvasText; color: CanvasText; filter: none; }
+  .mk .b { border-color: ButtonText; background: ButtonFace; color: ButtonText; }
+  .mk .b.fire { background: ButtonText; color: ButtonFace; }
+}

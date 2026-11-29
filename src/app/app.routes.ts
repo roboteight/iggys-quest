@@ -10,7 +10,8 @@ const levelOpen: CanActivateFn = (route: ActivatedRouteSnapshot) =>
   route.queryParamMap.has('unlock') || route.queryParamMap.has('daily') || route.queryParamMap.get('mode') === 'portal' || inject(ProgressService).unlocked(levelById(route.params['level']).id) || inject(Router).createUrlTree(['/'])
 
 export const routes: Routes = [
-  { path: '', title: 'Iggy’s Quest', loadComponent: () => import('./pages/menu').then((m) => m.MenuPage) },
+  { path: '', title: 'Iggy’s Quest', loadComponent: () => import('./pages/landing').then((m) => m.LandingPage) },
+  { path: 'levels', title: 'Choose a world – Iggy’s Quest', loadComponent: () => import('./pages/levels').then((m) => m.LevelsPage) },
   { path: 'play/:level', canActivate: [levelOpen], title: 'Play – Iggy’s Quest', loadComponent: () => import('./pages/play').then((m) => m.PlayPage) },
   { path: 'daily', canActivate: [() => inject(Router).createUrlTree(['/play', dailyLevel().id], { queryParams: { daily: 1 } })], children: [] },
   // the Portal Run: a new seed each time, starting in one of the worlds unlocked so far

@@ -50,10 +50,12 @@
               }
             ],
             "styles": [
-              "@fontsource/rubik-dirt/latin-400.css",
-              "@fontsource/architects-daughter/latin-400.css",
-              "@fontsource-variable/space-grotesk/index.css",
-              "src/styles.css"
+              "node_modules/@fontsource-variable/big-shoulders-display/wght.css",
+              "@fontsource/barlow/latin-400.css",
+              "@fontsource/barlow/latin-600.css",
+              "@fontsource/barlow/latin-700.css",
+              "src/styles.css",
+              "src/marketing.css"
             ]
           },
           "configurations": {
@@ -66,8 +68,8 @@
                 },
                 {
                   "type": "anyComponentStyle",
-                  "maximumWarning": "10kB",
-                  "maximumError": "14kB"
+                  "maximumWarning": "14kB",
+                  "maximumError": "20kB"
                 }
               ],
               "outputHashing": "all",

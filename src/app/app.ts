@@ -3,6 +3,7 @@ import { RouterLink, RouterOutlet } from '@angular/router';
 import { AnalyticsService } from './analytics.service';
 import { SettingsService } from './settings.service';
 import { UpdateService } from './update.service';
+import { InstallService } from './install.service';
 
 @Component({
   selector: 'app-root',
@@ -46,6 +47,8 @@ export class App {
   protected readonly settings = inject(SettingsService);
   protected readonly updates = inject(UpdateService);
   protected readonly analytics = inject(AnalyticsService);
+  // listening from startup: the browser offers installing only once, at load
+  private readonly install = inject(InstallService);
   protected readonly showConsent = computed(() => this.analytics.available && this.analytics.consent() === null && !this.updates.inGame());
   protected readonly showBanner = computed(() => this.updates.ready() && !this.updates.inGame() && !this.updates.dismissed());
 }
