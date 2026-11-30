@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { SettingsService } from '../settings.service';
 import { ProgressService } from '../progress.service';
 import { InstallService } from '../install.service';
@@ -7,10 +7,10 @@ import { LEVELS } from '../game/levels';
 
 export interface Chapter { id: string; label: string }
 
-/** The bar across the top of the marketing pages: the name, the chapters, Pause motion, Install, and Play, always in reach. */
+/** The bar across the top of the marketing pages: the name, the chapters, Pause motion, Install, How to play, and Play, always in reach. */
 @Component({
   selector: 'app-topbar',
-  imports: [RouterLink],
+  imports: [RouterLink, RouterLinkActive],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     :host { position: fixed; z-index: 40; inset: 0 0 auto; display: block; }
@@ -28,8 +28,12 @@ export interface Chapter { id: string; label: string }
     .motion-btn[aria-pressed='true'] { color: var(--on-fire); background: var(--ember); border-color: var(--ember); }
     @media (forced-colors: active) { .motion-btn[aria-pressed='true'] { background: Highlight; color: HighlightText; } }
     .motion-btn .lbl { display: inline; }
-    @media (max-width: 74rem) { nav { display: none; } }
-    @media (max-width: 40rem) { .motion-btn .lbl, .install .lbl, .brand .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .bar { gap: .5rem; } .end .b { padding-inline: .9rem; } }
+    .end .b { white-space: nowrap; }
+    .help { gap: .4rem; }
+    .help[aria-current='page'] { border-color: var(--fire); color: var(--text); }
+    @media (forced-colors: active) { .help[aria-current='page'] { border-color: Highlight; } }
+    @media (max-width: 82rem) { nav { display: none; } }
+    @media (max-width: 40rem) { .motion-btn .lbl, .install .lbl, .help .lbl, .brand .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .bar { gap: .5rem; } .end .b { padding-inline: .9rem; } }
     @media (forced-colors: active) { .solid .bar { background: Canvas; border-color: CanvasText; } }
   `,
   host: { '[class.solid]': 'solid()' },
@@ -48,6 +52,7 @@ export interface Chapter { id: string; label: string }
         @if (install.available() && !install.installed()) {
           <button type="button" class="b small install" (click)="install.install()"><span aria-hidden="true">⤓</span><span class="lbl">Install</span><span class="visually-hidden"> the game as an app</span></button>
         }
+        <a class="b small help" routerLink="/how-to-play" routerLinkActive ariaCurrentWhenActive="page"><span aria-hidden="true">?</span><span class="lbl">How to play</span></a>
         <a class="b small fire" [routerLink]="['/play', next().id]">Play<span class="visually-hidden">{{ started() ? ': continue ' + next().name : ' now' }}</span> <span class="arrow" aria-hidden="true">→</span></a>
       </div>
     </header>

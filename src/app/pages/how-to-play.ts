@@ -130,6 +130,7 @@ const GOALS: { id: Goal; text: string }[] = [
             <header><span class="cap" aria-hidden="true">←→</span><div><h3>Left and right</h3><p class="also">Also {{ others('left') }} and {{ others('right') }}</p></div></header>
             <ul>
               <li>Walk. Hold a key to keep going.</li>
+              <li>After picking up an oil can, keep holding a direction to sprint, for as long as the oil lasts.</li>
               <li>In the air, steer the jump.</li>
               <li>Holding Down too, shuffle along at a crawl.</li>
               <li>Hanging from a ledge, push towards the wall to climb up, or away from it to let go.</li>
@@ -216,7 +217,7 @@ export class HowToPlayPage {
     const h = this.held();
     if (h.jump) return 'Up: jump (hold it to go higher, press again in the air to double jump)';
     if (h.duck) return h.left || h.right ? 'Down and a direction: crawl' : 'Down: duck';
-    if (h.left || h.right) return h.left ? 'Left: walk left (keep holding to sprint)' : 'Right: walk right (keep holding to sprint)';
+    if (h.left || h.right) return h.left ? 'Left: walk left' : 'Right: walk right';
     return 'Press an arrow';
   });
   private gone = false;

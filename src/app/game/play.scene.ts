@@ -81,7 +81,7 @@ const POWER: Record<PowerId, { label: string; secs: number | null; tex: string; 
   shield: { label: 'Shield', secs: null, tex: 'pu-shield', text: 'Shield! Blocks the next hit.' },
   turbo: { label: 'Overclock', secs: 10, tex: 'pu-turbo', text: 'Overclock! Faster running.' },
   star: { label: 'Invincible', secs: 8, tex: 'pu-star', text: 'Invincible for 8 seconds! Pylons, walls and enemies are smashed when you touch them. Gaps are still dangerous.' },
-  oil: { label: 'Oil', secs: 15, tex: 'pu-oil', text: 'Oiled up! Joints run smooth for 15 seconds: a little faster, no stumbling and no rattling.' },
+  oil: { label: 'Oil', secs: 15, tex: 'pu-oil', text: 'Oiled up! Joints run smooth for 15 seconds: a little faster, no stumbling and no rattling, and keep a direction held to sprint.' },
   gun: { label: 'Gun', secs: null, tex: 'pu-blaster', text: '' }, // power.gun holds the ammo count
 };
 
@@ -268,6 +268,10 @@ export interface PortalRun { seed: number; hop: number; collectors: number; pool
 interface Portal { x: number; top: number; dest: string; boss?: boolean; img: Phaser.GameObjects.Image; swirl: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text }
 /** where the first portals stand, and how far apart the next ones are (px of the world) */
 const PORTAL_FIRST = 2600, PORTAL_GAP = 3400;
+/** Portal Run: how many levels harder each portal makes the next world (see stage()) */
+const PORTAL_STAGE = 0.5;
+/** an oil can (the only way to sprint) is never further apart than this along a level */
+const OIL_EVERY = 2800;
 /** nothing to collect within this many px of a portal's middle (its doorway is 84 wide, and items are about 30) */
 const PORTAL_CLEAR = 64;
 const PORTAL_KEEP_CLEAR = (k: string) => k === 'bb' || k === 'ring' || k === 'pu';
@@ -319,6 +323,8 @@ export class PlayScene extends Phaser.Scene {
   private tunnels: Tunnel[] = [];
   /** the next secret (a tunnel, or a switch that raises a secret staircase) comes after this x */
   private nextSecretX = 0;
+  /** where the last oil can was put down */
+  private lastOilX = 0;
   private nextSecret: 'tunnel' | 'stairs' = 'tunnel';
   /** set when a staircase switch is due: populate() puts it on the next roof with room for it */
   private stairsDue: number | null = null;
@@ -606,6 +612,7 @@ export class PlayScene extends Phaser.Scene {
     this.tunnels = [];
     this.stairsDue = null;
     this.nextSecretX = 1200 + this.rand() * 1500;
+    this.lastOilX = 0;
     this.landedNow = false;
     this.hc = this.settings.highContrast;
     this.level = levelById(this.registry.get('level') as string | undefined);
@@ -850,15 +857,22 @@ export class PlayScene extends Phaser.Scene {
     return this.level.art ?? (this.level.style === 'foundry' ? 'plant' : this.level.style);
   }
 
-  /** How hard the level is right here, 0 to 1: it climbs as Iggy runs, and later levels start further up (level 13 at 0.6). */
+  /** Which level this plays as, for how hard it is: its own number, but in a Portal Run the number of portals gone through
+   *  instead, half a level a portal (the first world plays like level 1, the 24th like level 13), whichever world it is. */
+  private stage() {
+    return this.portalRun ? Math.min(13, 1 + this.portalRun.hop * PORTAL_STAGE) : this.level.number;
+  }
+
+  /** How hard the level is right here, 0 to 1: it climbs as Iggy runs, and later levels start further up (level 13 at 0.6).
+   *  (In a Portal Run each world climbs from its own start, which rises portal by portal.) */
   private difficulty() {
-    const floor = Phaser.Math.Clamp((this.level.number - 1) / 12, 0, 1) * 0.6;
-    return Math.min(1, floor + (1 - floor) * Math.max(0, this.maxX + this.runDist * 10) / 12000); // (a portal run keeps building)
+    const floor = Phaser.Math.Clamp((this.stage() - 1) / 12, 0, 1) * 0.6;
+    return Math.min(1, floor + (1 - floor) * Math.max(0, this.maxX) / 12000);
   }
 
   /** The last four levels (10 to 13) pile on more: 0 before them, 0.25 on level 10, up to 1 on the last. */
   private late() {
-    return Phaser.Math.Clamp((this.level.number - 9) / 4, 0, 1);
+    return Phaser.Math.Clamp((this.stage() - 9) / 4, 0, 1);
   }
 
   private addBuilding(x: number, top: number, w: number) {
@@ -1019,9 +1033,11 @@ export class PlayScene extends Phaser.Scene {
       this.stairsDue = null;
     }
     // power-ups
-    if (this.maxX > 300 && this.rand() < 0.14 * (1 - 0.45 * late)) {
-      const ids: PowerId[] = ['spring', 'magnet', 'shield', 'turbo', 'star', 'gun', 'gun', 'oil', 'oil'];
-      const id = ids[Math.floor(this.rand() * ids.length)];
+    // (oil is the one Iggy can sprint with, so it's the most common, and there's always one before long)
+    const dry = b.x - this.lastOilX > OIL_EVERY;
+    if (this.maxX > 300 && (dry || this.rand() < 0.14 * (1 - 0.45 * late))) {
+      const ids: PowerId[] = ['spring', 'magnet', 'shield', 'turbo', 'star', 'gun', 'gun', 'oil', 'oil', 'oil', 'oil'];
+      const id = dry ? 'oil' : ids[Math.floor(this.rand() * ids.length)];
       this.addItem('pu', b.x + b.w / 2, b.top - 75, id);
     }
     void gap;
@@ -1117,14 +1133,14 @@ export class PlayScene extends Phaser.Scene {
 
   /** After a secret at x, the next one: closer together on later levels. */
   private scheduleSecret(x: number) {
-    const tier = Phaser.Math.Clamp((this.level.number - 1) / 12, 0, 1);
+    const tier = Phaser.Math.Clamp((this.stage() - 1) / 12, 0, 1);
     this.nextSecretX = x + 4200 - 1800 * tier + this.rand() * 1800;
     this.nextSecret = this.pickSecret();
   }
 
   /** How hard a secret at x is, 0 to 1: later levels, and further along each level, make it harder. */
   private secretLevel(x: number) {
-    const tier = Phaser.Math.Clamp((this.level.number - 1) / 12, 0, 1);
+    const tier = Phaser.Math.Clamp((this.stage() - 1) / 12, 0, 1);
     return Phaser.Math.Clamp(tier * 0.75 + Math.min(1, x / 16000) * 0.25, 0, 1);
   }
 
@@ -1976,7 +1992,7 @@ export class PlayScene extends Phaser.Scene {
 
   private dropBossPowerUp(camX: number, quiet = false) {
     if (this.items.filter((i) => i.kind === 'pu' && !i.taken).length >= 4) return;
-    const pool: PowerId[] = ['gun', 'gun', 'shield', 'star', 'spring', 'turbo', 'magnet', 'oil'];
+    const pool: PowerId[] = ['gun', 'gun', 'shield', 'star', 'spring', 'turbo', 'magnet', 'oil', 'oil'];
     if (this.power.gun < 15) pool.push('gun', 'gun', 'gun'); // short on ammo: guns are far more likely
     if (this.level.style === 'locks') pool.push('gun', 'gun', 'gun', 'gun'); // the Kraken can only be shot
     if (this.lives <= 2) pool.push('shield', 'shield', 'star');
@@ -2118,7 +2134,7 @@ export class PlayScene extends Phaser.Scene {
 
   private bossTier() {
     if (this.collector) return Phaser.Math.Clamp((this.collector - 1) / (COLLECTOR.length - 1), 0, 1); // (his own climb, stage by stage)
-    return Phaser.Math.Clamp((this.level.number - 1) / 11, 0, 1);
+    return Phaser.Math.Clamp((this.stage() - 1) / 11, 0, 1);
   }
 
   /** Shells falling from the sky onto spots marked on the ground a moment before (a gap is always left near Iggy). */
@@ -3241,7 +3257,7 @@ export class PlayScene extends Phaser.Scene {
       if (this.rand() < 0.35) {
         const qx = px + (i < tops.length / 2 ? 1 : -1) * 150, qy = py - this.between(80, 100);
         this.addFloater(qx, qy, false, 0);
-        if (this.rand() < 0.5) this.addItem('pu', qx, qy - 45, (['spring', 'shield', 'gun', 'oil'] as PowerId[])[Math.floor(this.rand() * 4)]);
+        if (this.rand() < 0.5) this.addItem('pu', qx, qy - 45, (['spring', 'shield', 'gun', 'oil', 'oil'] as PowerId[])[Math.floor(this.rand() * 5)]);
         else this.addItem('bb', qx, qy - 30);
       }
     }
@@ -3916,6 +3932,7 @@ export class PlayScene extends Phaser.Scene {
     const tex = war && kind === 'pylon' ? 'wire-war' : war && kind === 'wall' ? wallTex : kind === 'secret' ? 'secret' : kind === 'bb' ? 'breadboard' : kind === 'pylon' ? 'pylon' : kind === 'wall' ? 'wall' : POWER[power!].tex;
     const inSpan = kind === 'bb' && this.spans.some(([a, z]) => x >= a && x <= z);
     if (kind === 'bb' && !inSpan) this.bbSpawned++;
+    if (power === 'oil') this.lastOilX = Math.max(this.lastOilX, x);
     const sprite = this.add.image(x, y, tex).setDepth(kind === 'pylon' || kind === 'wall' ? 6 : 7);
     this.items.push({ kind, power, sprite, baseY: y, phase: Math.random() * 6, hp: kind === 'wall' ? 5 : undefined, bonus: inSpan || undefined });
   }
@@ -4405,6 +4422,12 @@ export class PlayScene extends Phaser.Scene {
     const p = POWER[id];
     if (id === 'gun') {
       this.gainGun();
+    } else if (id === 'oil' && this.power.oil > 0) {
+      // oil stacks: each can adds its time to what's left, with no limit
+      this.power.oil += p.secs!;
+      this.sfx.power();
+      this.banner(`${p.label} +${p.secs}s`);
+      this.announce(`More oil! ${Math.ceil(this.power.oil)} seconds of oil now.`);
     } else {
       this.power[id] = p.secs ?? 1;
       this.sfx.power();
@@ -5232,10 +5255,10 @@ export class PlayScene extends Phaser.Scene {
       // duck: crouch on the ground (can still turn round and shoot, but can't run); the hitbox gets shorter
       this.setDucked(ground && (this.held('duck') || this.touch.duck || pad.duck));
       let target = left === right ? 0 : left ? -speed : speed;
-      // sprint: keep a direction held (not crouching, not pushing against a wall) and he speeds up
+      // sprint: with oil in his joints, keep a direction held (not crouching, not pushing against a wall) and he speeds up
       const dirHeld = left === right ? 0 : left ? -1 : 1;
       const blockedAhead = dirHeld < 0 ? body.blocked.left || body.touching.left : body.blocked.right || body.touching.right;
-      if (dirHeld !== 0 && dirHeld === this.sprintDir && !this.ducked && !blockedAhead && !this.hang) this.sprintT += dt;
+      if (this.power.oil > 0 && dirHeld !== 0 && dirHeld === this.sprintDir && !this.ducked && !blockedAhead && !this.hang) this.sprintT += dt;
       else this.sprintT = 0;
       this.sprintDir = dirHeld;
       const sprint = Phaser.Math.Clamp((this.sprintT - SPRINT_AFTER) / SPRINT_RAMP, 0, 1);
@@ -5243,7 +5266,7 @@ export class PlayScene extends Phaser.Scene {
       this.lean += ((this.reduced ? 0 : 0.13 * sprint) - this.lean) * Math.min(1, dt * 8);
       if (sprint > 0 && ground) {
         if (!this.reduced && Math.random() < dt * 14 * sprint) this.dust(body.center.x - dirHeld * 12, body.bottom, 1, 10, 6, 0.7); // dust kicked up behind him
-        if (sprint >= 1) this.sayOnce('sprint', 'Sprinting! Keep a direction held and Iggy runs faster.');
+        if (sprint >= 1) this.sayOnce('sprint', 'Sprinting! While he is oiled up, keep a direction held and Iggy runs faster.');
       }
       if (this.ducked) {
         if (target !== 0) this.facing = Math.sign(target);
@@ -5414,7 +5437,7 @@ export class PlayScene extends Phaser.Scene {
           const w = it.walker;
           // soldiers on the later levels stop, aim and fire along the roof (duck or jump to dodge)
           const aiming = (w.aim ?? 0) > 0;
-          if (w.kind === 'skeleton' && this.level.number >= 3 && !this.over) {
+          if (w.kind === 'skeleton' && this.stage() >= 3 && !this.over) {
             const dx = px - s.x;
             w.cd = (w.cd ?? 1.6 + Math.random() * 2) - edt;
             if (aiming) {
@@ -5545,7 +5568,7 @@ export class PlayScene extends Phaser.Scene {
       this.invuln = Math.max(0, this.invuln - dt);
       this.ringTimer = Math.max(0, this.ringTimer - dt);
       this.slowT = Math.max(0, this.slowT - dt);
-      (['spring', 'magnet', 'turbo', 'star'] as const).forEach((id) => {
+      (['spring', 'magnet', 'turbo', 'star', 'oil'] as const).forEach((id) => {
         if (this.power[id] > 0) {
           const before = this.power[id];
           this.power[id] -= dt;
@@ -5673,7 +5696,7 @@ export class PlayScene extends Phaser.Scene {
         this.iggyFx.setPosition(this.robot.x, this.robot.y).setScale(1.15).setAlpha(this.robot.alpha);
         drawPowerFx(this.iggyFx, { t: this.t, star: this.unstoppable ? Math.max(this.power.star, 10) : this.power.star, shield: this.power.shield > 0, reduced: this.reduced });
         ig.show({
-          suit: this.suitIdx, gun: this.gun(), fire: this.fireAnim, x: this.robot.x, y: this.robot.y, scaleX: this.robot.scaleX, scaleY: this.robot.scaleY, spin, alpha: this.robot.alpha,
+          suit: this.suitIdx, gun: this.gun(), fire: this.fireAnim, charge: this.charge > 0.08 ? this.charge / CHARGE_FULL : 0, x: this.robot.x, y: this.robot.y, scaleX: this.robot.scaleX, scaleY: this.robot.scaleY, spin, alpha: this.robot.alpha,
           onGround: grounded, vx: body.velocity.x, footSpeed: this.footSpeed, scramble: this.scrambling, vy: body.velocity.y, duck: this.duckAmt, hanging: !!this.hang, climb: this.hang?.climb ?? -1, kick: this.hangKick(), tuck: this.tuckT > 0 && !grounded, dash: this.dashT > 0, pound: this.pounding, fidget: !this.reduced, sway: !this.reduced,
         });
       } else ig.hide();

@@ -33,6 +33,8 @@ class PracticeScene extends Phaser.Scene {
   private airJumps = 1;
   private spinT = 0;
   private tuckT = 0;
+  /** as in the game, he sprints only with oil in his joints, and the yard has no oil can */
+  private readonly oiled = false;
   private sprintT = 0;
   private sprintDir = 0;
   private lean = 0;
@@ -119,7 +121,7 @@ class PracticeScene extends Phaser.Scene {
     let target = left === right ? 0 : left ? -RUN : RUN;
     const dirHeld = Math.sign(target);
     const blockedAhead = dirHeld < 0 ? body.blocked.left : body.blocked.right;
-    if (dirHeld !== 0 && dirHeld === this.sprintDir && !this.ducked && !blockedAhead) this.sprintT += dt;
+    if (this.oiled && dirHeld !== 0 && dirHeld === this.sprintDir && !this.ducked && !blockedAhead) this.sprintT += dt;
     else this.sprintT = 0;
     this.sprintDir = dirHeld;
     const sprint = Phaser.Math.Clamp((this.sprintT - SPRINT_AFTER) / SPRINT_RAMP, 0, 1);

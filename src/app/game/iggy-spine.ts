@@ -58,6 +58,9 @@ export interface IggyState {
   gun: number;
   /** 1 the moment he fires, easing back to 0 (the recoil) */
   fire: number;
+  /** holding the fire button to charge a shot: 0 not charging, rising to 1 at full charge (he keeps aiming, braced, and the
+   *  gun arm trembles harder as it builds) */
+  charge?: number;
   /** let him fidget (check his watch, jumping jacks, a stretch with squats, tap his foot, pose with his gun) when he's left standing; off with reduced motion */
   fidget?: boolean;
   /** his loose, springy body (lean, head lag, arm swing, breathing); off with reduced motion */
@@ -81,6 +84,9 @@ const APEX_TILT = 10;
 const APEX_SPEED = 260;
 /** and his whole body pitches forward this far (degrees) with it */
 const APEX_PITCH = 6;
+/** charging a shot: the gun arm trembles up to this far (degrees) and he leans into it this far */
+const CHARGE_SHAKE = 2.6;
+const CHARGE_BRACE = 3;
 
 export class IggySpine {
   private shown = -1;
@@ -108,6 +114,8 @@ export class IggySpine {
   private lastVy = 0;
   private wasGrounded = true;
   private aiming = false;
+  /** the charge being held (IggyState.charge, 0 with reduced motion): the gun arm's tremble and his brace */
+  private charging = 0;
   /** how far he tilts forward at the top of a jump (degrees, 0 on the ground) */
   private apex = 0;
   private constructor(private readonly suits: (SpineGameObject | undefined)[]) {
@@ -119,7 +127,8 @@ export class IggySpine {
       // kick the legs, the two out of step (a scramble)
       s.beforeUpdateWorldTransforms = () => {
         // (a suit with a waist bends there: half the lean at the abdomen, half at the chest on top)
-        const lean = this.lean + this.apex;
+        // (charging a shot, he braces: leaning into the gun a little)
+        const lean = this.lean + this.apex - CHARGE_BRACE * this.charging;
         if (belly) belly.pose.rotation += lean * 0.5;
         if (torso) torso.pose.rotation += belly ? lean * 0.5 : lean;
         if (head) head.pose.rotation += this.nod;
@@ -128,6 +137,12 @@ export class IggySpine {
         if (armR) armR.pose.rotation += this.swing * 0.8;
         if (foreL && !this.aiming) foreL.pose.rotation += this.swing * 0.4;
         if (foreR) foreR.pose.rotation += this.swing * 0.35;
+        // the gun arm trembles with the charge building up in it, harder as it fills
+        if (this.charging > 0 && this.aiming) {
+          const t = performance.now() / 1000, amp = CHARGE_SHAKE * (0.3 + 0.7 * this.charging);
+          if (armL) armL.pose.rotation += amp * Math.sin(t * 47);
+          if (foreL) foreL.pose.rotation += amp * 0.8 * Math.sin(t * 61 + 1.3);
+        }
         if (this.kick <= 0) return;
         const a = (performance.now() / 1000) * KICK_RATE;
         const [thL, shL, thR, shR] = legs;
@@ -169,9 +184,9 @@ export class IggySpine {
   }
 
   /** Standing idle for a while, he gets impatient: now and then a fidget plays (once) in place of the idle. Anything else he
-   *  does, firing included, cuts it short and starts the wait again. */
+   *  does, firing or charging a shot included, cuts it short and starts the wait again. */
   private waiting(s: SpineGameObject, p: IggyState, anim: string): string {
-    if (anim !== 'idle' || p.fidget === false || p.fire > 0) {
+    if (anim !== 'idle' || p.fidget === false || p.fire > 0 || (p.charge ?? 0) > 0) {
       this.still = 0;
       this.fidgeting = '';
       return anim;
@@ -238,6 +253,7 @@ export class IggySpine {
       this.shown = p.suit;
     }
     this.sway(s, p);
+    this.charging = p.sway === false || p.hanging ? 0 : Math.max(0, Math.min(1, p.charge ?? 0));
     // at the top of a jump he tilts in: the slower he rises or falls, the further (a negative turn tips him forward)
     const plainJump = !p.onGround && !p.tuck && !p.hanging && !p.dash && !p.pound;
     this.apex = plainJump ? -APEX_TILT * Math.max(0, 1 - Math.abs(p.vy) / APEX_SPEED) : 0;

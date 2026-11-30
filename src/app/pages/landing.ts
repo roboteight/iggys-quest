@@ -18,6 +18,9 @@ import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, 
  * bosses, the ways to play, and a send-off. With motion paused (the button in the bar, or the Reduce motion setting) the
  * pinned parts become a plain list and nothing fades, slides or drifts.
  */
+/** the least distance between two dots on the chapter timeline (px): more than their 24px targets */
+const DOT_GAP = 26;
+
 @Component({
   selector: 'app-landing',
   imports: [RouterLink, FocusOnLoad, Reveal, SceneArt, Gallery, Topbar],
@@ -59,18 +62,27 @@ import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, 
     }
     @media (max-width: 48rem) { .hero::after { background: linear-gradient(to top, var(--night) 8%, rgb(6 9 20 / .7) 50%, rgb(6 9 20 / .2)); } .hero-copy { padding-bottom: 3rem; } }
 
-    /* progress down the right edge: a line that fills as you scroll, a tick for each chapter where it starts on the
-       page, and the name of the chapter you're in. It only shows where you are (the chapter links are in the top bar). */
+    /* the timeline down the right edge: a line that fills as you scroll, a dot for each chapter where it starts on the
+       page (a link: click it to go there, and hover or focus it for its name), and the name of the chapter you're in */
     .gauge { position: fixed; z-index: 30; right: 1.4rem; top: 50%; height: 50vh; translate: 0 -50%; width: 2px; background: var(--line-2); display: none; pointer-events: none; }
     @media (min-width: 64rem) { .gauge { display: block; } }
     .gauge i { position: absolute; inset: 0; background: linear-gradient(var(--ember), var(--fire)); transform-origin: top; scale: 1 var(--p, 0); }
-    .gauge b { position: absolute; left: 50%; width: 8px; height: 8px; translate: -50% -50%; border-radius: 50%; background: var(--night); border: 2px solid var(--line-2); box-sizing: border-box; }
-    .gauge b.past { background: var(--ember); border-color: var(--ember); }
-    .gauge span { position: absolute; right: 1rem; translate: 0 -50%; white-space: nowrap; font: 700 .72rem/1 var(--body); letter-spacing: .2em; text-transform: uppercase; color: var(--text);
-                  padding: .35rem .6rem; border-radius: 999px; background: rgb(6 9 20 / .75); transition: top .3s; }
-    :host(.motion) .gauge span { transition: top .4s cubic-bezier(.2, .7, .2, 1); }
-    :host(:not(.motion)) .gauge span { transition: none; }
-    @media (forced-colors: active) { .gauge i, .gauge b.past { background: CanvasText; } }
+    .gauge ol { list-style: none; margin: 0; padding: 0; }
+    .gauge a { position: absolute; left: 50%; width: 24px; height: 24px; translate: -50% -50%; display: grid; place-items: center; border-radius: 50%; pointer-events: auto; text-decoration: none; }
+    .gauge b { width: 8px; height: 8px; border-radius: 50%; background: var(--night); border: 2px solid var(--line-2); box-sizing: border-box; transition: scale .15s; }
+    .gauge a.past b { background: var(--ember); border-color: var(--ember); }
+    .gauge a:hover b, .gauge a:focus-visible b { scale: 1.6; border-color: var(--fire); }
+    .gauge a:focus-visible { outline: 2px solid var(--fire); outline-offset: 1px; }
+    .gauge .name, .gauge .now { position: absolute; right: calc(100% + .4rem); top: 50%; translate: 0 -50%; white-space: nowrap; font: 700 .72rem/1 var(--body); letter-spacing: .2em; text-transform: uppercase; color: var(--text);
+                  padding: .35rem .6rem; border-radius: 999px; background: rgb(6 9 20 / .85); pointer-events: none; }
+    .gauge .now { right: 1rem; transition: top .3s; }
+    /* a dot's own name shows while it's hovered or focused, in place of the current chapter's */
+    .gauge .name { opacity: 0; }
+    .gauge a:hover .name, .gauge a:focus-visible .name { opacity: 1; }
+    .gauge:has(a:hover, a:focus-visible) .now { opacity: 0; }
+    :host(.motion) .gauge .now { transition: top .4s cubic-bezier(.2, .7, .2, 1); }
+    :host(:not(.motion)) .gauge .now { transition: none; }
+    @media (forced-colors: active) { .gauge i, .gauge a.past b { background: CanvasText; } .gauge a:focus-visible { outline-color: Highlight; } .gauge .name, .gauge .now { border: 1px solid CanvasText; } }
 
     /* story */
     .story .wrap { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 2rem 5rem; align-items: center; }
@@ -197,11 +209,6 @@ import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, 
   template: `
     <a class="mk-skip" href="#story" (click)="skip($event)">Skip to the story</a>
     <app-topbar [chapters]="chapters" [home]="true" />
-    <div class="gauge" aria-hidden="true" [style.--p]="scrolled()">
-      <i></i>
-      @for (t of ticks(); track t.id; let i = $index) { <b [style.top.%]="t.at * 100" [class.past]="i <= chapterIndex()"></b> }
-      @if (chapterIndex() >= 0 && ticks()[chapterIndex()]; as t) { <span [style.top.%]="t.at * 100">{{ pad(chapterIndex() + 1) }} · {{ t.label }}</span> }
-    </div>
 
     <main>
       <section id="top" class="hero" aria-labelledby="title">
@@ -392,6 +399,15 @@ import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, 
         </div>
       </section>
     </main>
+    <nav class="gauge" aria-label="Chapter timeline" [style.--p]="scrolled()">
+      <i aria-hidden="true"></i>
+      <ol>
+        @for (t of ticks(); track t.id; let i = $index) {
+          <li><a [href]="'#' + t.id" [style.top.%]="t.y * 100" [class.past]="i <= chapterIndex()" [attr.aria-current]="i === chapterIndex() ? 'location' : null" (click)="jump($event, t.id)"><b aria-hidden="true"></b><span class="name">{{ pad(i + 1) }} · {{ t.label }}</span></a></li>
+        }
+      </ol>
+      @if (chapterIndex() >= 0 && ticks()[chapterIndex()]; as t) { <span class="now" aria-hidden="true" [style.top.%]="t.y * 100">{{ pad(chapterIndex() + 1) }} · {{ t.label }}</span> }
+    </nav>
 
     <footer>
       <div class="wrap">
@@ -449,7 +465,9 @@ export class LandingPage {
   });
   protected readonly world = signal(0);
   protected readonly scrolled = signal('0');
-  protected readonly ticks = signal<{ id: string; label: string; at: number }[]>([]);
+  /** the timeline's chapters: where each starts down the page (0 to 1), and where its dot sits on the line (0 to 1: the same,
+   *  nudged apart where chapters start close together so each dot's 24px target stays clear of the next) */
+  protected readonly ticks = signal<{ id: string; label: string; at: number; y: number }[]>([]);
   protected readonly chapterIndex = signal(-1);
   protected readonly suit = signal(0);
 
@@ -490,10 +508,16 @@ export class LandingPage {
       let frame = 0;
       const measure = () => {
         const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-        this.ticks.set(this.chapters.map((c) => {
+        const ticks = this.chapters.map((c) => {
           const el = document.getElementById(c.id);
-          return { id: c.id, label: c.label, at: el ? Math.min(1, Math.max(0, (el.getBoundingClientRect().top + scrollY) / max)) : 0 };
-        }));
+          const at = el ? Math.min(1, Math.max(0, (el.getBoundingClientRect().top + scrollY) / max)) : 0;
+          return { id: c.id, label: c.label, at, y: at };
+        });
+        // (the line is half the window tall: push the dots at least DOT_GAP apart, down and then back up from the end)
+        const gap = DOT_GAP / Math.max(1, innerHeight * 0.5);
+        for (let i = 1; i < ticks.length; i++) ticks[i].y = Math.max(ticks[i].y, ticks[i - 1].y + gap);
+        for (let i = ticks.length - 1; i >= 0; i--) ticks[i].y = Math.min(ticks[i].y, i === ticks.length - 1 ? 1 : ticks[i + 1].y - gap);
+        this.ticks.set(ticks);
         update();
       };
       const update = () => {
@@ -519,6 +543,18 @@ export class LandingPage {
     h.scrollIntoView();
     const p = h.querySelector<HTMLElement>('h2');
     if (p) { p.tabIndex = -1; p.focus({ preventScroll: true }); }
+  }
+
+  /** a timeline dot: go to its chapter, and move focus to its heading so keyboard and screen reader users land there too */
+  protected jump(e: Event, id: string) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    e.preventDefault();
+    // focus first (moving focus would cut a smooth scroll short), then scroll
+    const h = el.querySelector<HTMLElement>('h2');
+    if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+    el.scrollIntoView({ behavior: this.motion() ? 'smooth' : 'auto', block: 'start' });
+    history.replaceState(null, '', '#' + id);
   }
 
   protected readonly current = signal<ViewRequest | null>(null);
