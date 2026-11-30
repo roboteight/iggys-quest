@@ -51,6 +51,7 @@ import { ACCENT } from './landing-data';
         <div class="quick">
           <a class="b fire" routerLink="/daily">Daily: {{ daily.name }}<span class="visually-hidden">, today’s challenge</span></a>
           <a class="b" routerLink="/portal">Portal Run</a>
+          <a class="b" routerLink="/how-to-play">How to play</a>
         </div>
       </div>
       @if (progress.best(board)) { <p class="muted">Your best today: {{ progress.best(board) }}</p> }

@@ -252,7 +252,7 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
 
       <section id="help" class="help" aria-labelledby="help-title">
         <h2 id="help-title">How to play</h2>
-        <p id="help-intro" class="intro">Iggy is an old, clumsy robot running across the rooftops. Reach a score of 5000 to finish the level. Don’t fall between buildings.</p>
+        <p id="help-intro" class="intro">Iggy is an old, clumsy robot running across the rooftops. Reach a score of 5000 to finish the level. Don’t fall between buildings. There’s a <a routerLink="/how-to-play">full guide with a practice yard</a> too.</p>
         <div class="cols">
           <div>
             <h3>Controls</h3>

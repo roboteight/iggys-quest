@@ -396,6 +396,7 @@ import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, 
     <footer>
       <div class="wrap">
         <ul>
+          <li><a routerLink="/how-to-play">How to play</a></li>
           <li><a routerLink="/levels">All worlds</a></li>
           <li><a routerLink="/daily">Daily challenge</a></li>
           <li><a routerLink="/portal">Portal Run</a></li>

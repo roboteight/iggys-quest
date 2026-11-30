@@ -14,6 +14,7 @@ import { makeBossRigTextures } from './boss-rigs';
 import { makeEnforcerRigTextures, preloadEnforcerRig } from './enforcer-rig';
 import { BossSpine, preloadBossSpine } from './boss-spine';
 import { IggySpine, preloadIggySpine } from './iggy-spine';
+import { CLIMB_TIME, CRAWL, GRAVITY, HANG_AUTO, HANG_DROP, HANG_KICK_GRACE, HANG_OFF, HANG_SCRAMBLE, JUMP, RUN, SPRINT_AFTER, SPRINT_BOOST, SPRINT_RAMP, WALL_COYOTE, WALL_SLIDE } from './moves';
 import { ReclaimerRig, RECLAIMER_SCALE, preloadReclaimer } from './reclaimer';
 import { makeForeTexture } from './art-fore';
 import { Sfx } from './sfx';
@@ -253,13 +254,6 @@ const GLOOM_HARPOON = { tip: [370 - 150, 455 - 800], tail: [296 - 150, 455 - 714
 const DREDGER_HUB: [number, number] = [232 - 560, 465 - 625];
 interface Flag { x: number; top: number; sprite: Phaser.GameObjects.Image; on: boolean }
 
-const RUN = 250;
-/** holding a direction this long (s) starts a sprint, which builds up over SPRINT_RAMP more to SPRINT_BOOST extra speed */
-const SPRINT_AFTER = 0.5, SPRINT_RAMP = 0.6, SPRINT_BOOST = 0.35;
-/** crouched, he can still shuffle along at this fraction of his running speed */
-const CRAWL = 0.4;
-const GRAVITY = 1500;
-const JUMP = 620;
 const SPRING_JUMP = 800;
 const LIFE_EVERY = 100;
 const MAX_LIVES = 9;
@@ -284,14 +278,6 @@ const POUND_V = 950, POUND_RADIUS = 120;
 const GLIDE_FALL = 110;
 /** Gold Circuit's flight: climbing speed (px/s), seconds of jet per tankful, and how fast landing refills it (tanks per s ×FLY_FUEL) */
 const FLY_V = 260, FLY_FUEL = 3, FLY_REFILL = 2;
-/** Ledge hang: with his hands on the roof, his feet hang this far below it, and his middle is this far out from the wall. */
-const HANG_DROP = 61, HANG_OFF = 14;
-/** seconds to haul himself up; holding toward the wall this long while hanging also climbs */
-const CLIMB_TIME = 0.42, HANG_AUTO = 0.3;
-/** after letting go of a ledge by pressing away from the wall, Jump still kicks off the wall for this long (s) */
-const HANG_KICK_GRACE = 0.15;
-/** for this long (s) after he catches a ledge, his feet kick and scrabble at the wall for a grip */
-const HANG_SCRAMBLE = 0.7;
 /** what each suit can do beyond soaking a hit, by suit index */
 const ABILITY: Record<number, string> = {
   2: 'Dash: press Shoot when you have no gun.',
@@ -5267,10 +5253,10 @@ export class PlayScene extends Phaser.Scene {
       // wall contact: remember which side, with a little grace time after leaving it
       const wallL = !ground && body.touching.left, wallR = !ground && body.touching.right;
       if (wallL || wallR) {
-        this.wallCoyote = 0.09;
+        this.wallCoyote = WALL_COYOTE;
         this.wallDir = wallL ? 1 : -1;
         // slide down the wall slowly so there is time to kick off
-        if (body.velocity.y > 160) body.setVelocityY(160);
+        if (body.velocity.y > WALL_SLIDE) body.setVelocityY(WALL_SLIDE);
       } else {
         this.wallCoyote = Math.max(0, this.wallCoyote - dt);
       }

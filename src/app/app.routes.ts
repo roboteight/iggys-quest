@@ -20,6 +20,7 @@ export const routes: Routes = [
     return inject(Router).createUrlTree(['/play', portalStart()], { queryParams: { mode: 'portal', run: seed } });
   }], children: [] },
   { path: 'play', title: 'Play – Iggy’s Quest', loadComponent: () => import('./pages/play').then((m) => m.PlayPage) },
+  { path: 'how-to-play', title: 'How to play – Iggy’s Quest', loadComponent: () => import('./pages/how-to-play').then((m) => m.HowToPlayPage) },
   { path: 'settings', title: 'Settings – Iggy’s Quest', loadComponent: () => import('./pages/settings').then((m) => m.SettingsPage) },
   { path: 'scores', title: 'High scores – Iggy’s Quest', loadComponent: () => import('./pages/scores').then((m) => m.ScoresPage) },
   { path: '**', redirectTo: '' },
