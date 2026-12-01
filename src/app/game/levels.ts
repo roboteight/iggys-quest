@@ -93,9 +93,10 @@ export const COLLECTOR: CollectorStage[] = [
   { suit: 'The Final Collector', material: 'everything he has gathered', weapon: 'a whirling spray from his portal core, a flame cannon and his claw', tint: 0xff6a2a,
     def: { name: 'The Collector', blurb: 'The Final Collector: armoured, burning, with his portal core blazing.', hp: 62, speed: 55, attacks: ['spin', 'harpoon', 'saw', 'rain', 'ring', 'mortar', 'stomp'], muzzle: [-90, -120], shield: 6 } },
 ];
-/** The Portal Run: how often the run pulls Iggy back to The Rift to fight the Collector (every so many portals), and which
- *  worlds portals can lead to (the Reclaimer's plant and the Foundry run fights of their own, so they're left out). */
-export const PORTAL_BOSS_EVERY = 5;
+/** The Portal Run: how many green breadboards (one hidden in each world Iggy hasn't been to since the last fight) open the way
+ *  back to The Rift to fight the Collector, and which worlds portals can lead to (the Reclaimer's plant and the Foundry run
+ *  fights of their own, so they're left out). */
+export const GREENS_NEEDED = 5;
 export const PORTAL_SKIP: string[] = ['plant', 'foundry'];
 
 

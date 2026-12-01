@@ -6,7 +6,7 @@ import {
   makeRain, makeSky, makeSkyline, makeSmallTextures, suitFor,
 } from './art';
 import { ensureStyle, drawLevelBuilding, makeEnemyTextures, makeFlyerTextures, makeRingTextures, makeWarTextures, makePlatformTextures, ExtraStyle } from './art-levels';
-import { BOSSES, BOSS_SCORE, BossAttack, BossDef, COLLECTOR, LEVELS, LevelDef, PORTAL_BOSS_EVERY, RIFT, levelById } from './levels';
+import { BOSSES, BOSS_SCORE, BossAttack, BossDef, COLLECTOR, GREENS_NEEDED, LEVELS, LevelDef, RIFT, levelById } from './levels';
 import { makeCollectorTextures, makePortalTexture } from './collector';
 import { makeBossShots } from './boss-shots';
 import { makeEnemyRigTextures } from './enemy-rigs';
@@ -41,6 +41,10 @@ export interface HudState {
   /** in the Gold Circuit: whether its plating can still take a hit (null in any other suit) */
   goldPlate: boolean | null;
   powerUps: { id: string; label: string; detail: string }[];
+  /** secret breadboards towards the next suit upgrade (of SECRETS_FOR_SUIT), and in a Portal Run the green ones found (of 5) */
+  secrets: number;
+  secretsFor: number;
+  greens: number | null;
 }
 export interface GameOverState {
   level: string; // level id
@@ -48,8 +52,8 @@ export interface GameOverState {
   breadboards: number;
   distance: number;
   suit: string;
-  /** rings he finished with (story mode carries these, and so his suit, into the next level) */
-  rings: number;
+  /** the suit he finished in, 0 to 4 (story mode carries it into the next level) */
+  suitIdx: number;
   best: number;
   newBest: boolean;
   perfect: boolean;
@@ -87,7 +91,7 @@ const POWER: Record<PowerId, { label: string; secs: number | null; tex: string; 
 
 interface Shot { s: Phaser.GameObjects.Image; vx: number; vy: number; kind: 'bolt' | 'rocket'; trail: number; big?: boolean; bossHit?: boolean; hit?: Set<Item> }
 interface Building { x: number; top: number; w: number; cliff?: boolean; conveyor?: number; wind?: boolean; dune?: boolean; sharedGfx?: boolean; gfx: Phaser.GameObjects.Graphics; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider }
-interface Item { kind: 'bb' | 'pu' | 'pylon' | 'wall' | 'patrol' | 'ring' | 'flyer' | 'secret' | 'hazard' | 'switch' | 'mine' | 'foe'; foe?: Foe; mT?: number; flap?: number; hint?: boolean; bonus?: boolean; pressed?: boolean; /** a secret's difficulty, 0 to 1 */ sd?: number; hz?: Haz; flyer?: Flyer; back?: Phaser.GameObjects.Image; hp?: number; walker?: { kind: 'skeleton' | 'crawler'; min: number; max: number; dir: number; speed: number; frame: number; cd?: number; aim?: number }; power?: PowerId; sprite: Phaser.GameObjects.Image; baseY: number; phase: number; taken?: boolean; falling?: boolean }
+interface Item { kind: 'bb' | 'pu' | 'pylon' | 'wall' | 'patrol' | 'ring' | 'flyer' | 'secret' | 'hazard' | 'switch' | 'mine' | 'foe'; foe?: Foe; mT?: number; flap?: number; hint?: boolean; bonus?: boolean; /** the Portal Run's green breadboard */ green?: boolean; /** a secret breadboard (from a secret place: ten upgrade the suit) */ secret?: boolean; pressed?: boolean; /** a secret's difficulty, 0 to 1 */ sd?: number; hz?: Haz; flyer?: Flyer; back?: Phaser.GameObjects.Image; hp?: number; walker?: { kind: 'skeleton' | 'crawler'; min: number; max: number; dir: number; speed: number; frame: number; cd?: number; aim?: number }; power?: PowerId; sprite: Phaser.GameObjects.Image; baseY: number; phase: number; taken?: boolean; falling?: boolean }
 
 /**
  * The newer enemies, drawn from their concept sheets (public/foes, cut by tools/foes-cut.py) and moved in code:
@@ -261,17 +265,85 @@ const MAX_LIVES = 9;
 const TIME_DISTANCE = 8000;
 type Mode = 'story' | 'endless' | 'time' | 'portal';
 /** what Iggy takes with him through a portal into the next world */
-interface Carry { score: number; breadboards: number; lives: number; rings: number; goldPlate: boolean; gunLevel: number; gunRate: number; power: Record<string, number>; dist: number; unstoppable: boolean; invuln: number }
+interface Carry { score: number; breadboards: number; secrets?: number; lives: number; rings: number; suit?: number; goldPlate: boolean; gunLevel: number; gunRate: number; power: Record<string, number>; dist: number; unstoppable: boolean; invuln: number }
 /** The Portal Run, kept in the game's registry across the worlds: its seed, portals gone through, Collector fights won, the
  *  worlds portals can lead to, and what Iggy is carrying (null at the start). */
-export interface PortalRun { seed: number; hop: number; collectors: number; pool: string[]; carry: Carry | null; /** the portal just taken led to the Collector's fight */ boss?: boolean }
-interface Portal { x: number; top: number; dest: string; boss?: boolean; img: Phaser.GameObjects.Image; swirl: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text }
+export interface PortalRun { seed: number; hop: number; collectors: number; pool: string[]; carry: Carry | null; /** the portal just taken led to the Collector's fight */ boss?: boolean;
+  /** green breadboards found towards the next fight with the Collector, and the worlds been to since the last one (whose green breadboard is found or gone) */
+  greens: number; visited: string[] }
+interface Portal { x: number; top: number; dest: string; boss?: boolean; img: Phaser.GameObjects.Image; swirl: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text;
+  /** a puzzle piece beside the name: the world still hides a green breadboard */ piece?: Phaser.GameObjects.Image }
 /** where the first portals stand, and how far apart the next ones are (px of the world) */
 const PORTAL_FIRST = 2600, PORTAL_GAP = 3400;
 /** Portal Run: how many levels harder each portal makes the next world (see stage()) */
 const PORTAL_STAGE = 0.5;
 /** an oil can (the only way to sprint) is never further apart than this along a level */
-const OIL_EVERY = 2800;
+const OIL_EVERY = 4500;
+/** the light that shows through Iggy's glass helmet in each world: the colour of the world around him (The Rift's purple
+ *  glows brightest) */
+/** how strong the helmet glow is (0 to 1), and in The Rift */
+const HELMET_GLOW_STRENGTH = 0.35;
+const HELMET_GLOW_RIFT = 0.65;
+const HELMET_GLOW: Record<string, number> = {
+  space: 0xb46cff, city: 0x7aa2ff, hollow: 0x9fe6c4, wastes: 0xffa860, drowned: 0x5fe0d0, void: 0xff5fd8, spores: 0x9dff6a,
+  war: 0xff7a3a, ice: 0xa6ecff, dunes: 0xffd07a, wind: 0xb8d8ff, locks: 0x3fc8ff, sky: 0xffc8a0, plant: 0xff9a40, foundry: 0xff6a2a,
+};
+/** each ring adds this much oil (seconds), and a ring that makes a chain of three or more adds this much more */
+const RING_OIL = 1;
+const RING_CHAIN_OIL = 1;
+/** Portal Run: how high the green breadboard floats over the gap or roof it marks (px): above a single jump's reach */
+const GREEN_HIGH = 200;
+/** secret breadboards (from secret places) that upgrade Iggy's suit a level */
+const SECRETS_FOR_SUIT = 10;
+/** Iggy grumbling that he needs oil to go faster: the first time can come this far into a level (s), then at most once every
+ *  OIL_QUIP_EVERY to OIL_QUIP_EVERY + 30 seconds, each time he's been running a while without it */
+const OIL_QUIP_FIRST = 15;
+const OIL_QUIP_EVERY = 45;
+/** Iggy's other remarks (see chat()), and the least time between any two things he says (s) */
+const CHAT_GAP = 18;
+/** how long after a boss appears Iggy reacts to it (ms), once its entrance and announcement are under way */
+const BOSS_REACT_DELAY = 1600;
+/** and how long after Iggy speaks up the boss answers back (ms): as his bubble starts to fade */
+const BOSS_REPLY_DELAY = 2200;
+type BossReply = 'entrance' | 'taunt' | 'halfway' | 'shield';
+/** what the bosses say back to him */
+const BOSS_REPLY: Record<BossReply, readonly string[]> = {
+  entrance: ['Intruder detected. Prepare for scrapping.', 'You\'re a long way from the junkyard, little robot.', 'Another tin can for my collection.', 'Turn back, rust bucket. Last warning.'],
+  taunt: ['Silence, bucket of bolts!', 'Your jokes are as rusty as your joints.', 'I will melt you down for spare parts!', 'Keep talking. It makes you easier to hit.', 'Stand still so I can flatten you!'],
+  halfway: ['A scratch! A mere scratch!', 'Now you\'ve made me angry.', 'Rerouting power. This isn\'t over!'],
+  shield: ['My shield! You\'ll pay for that!', 'I don\'t need a shield to crush you.'],
+};
+/** and what the Collector says */
+const COLLECTOR_REPLY: Record<BossReply, readonly string[]> = {
+  entrance: ['Every part you have will be mine.', 'Ah, Iggy. You look like you\'re worth something.', 'I\'ve been collecting a little something for you.'],
+  taunt: ['Junk talks back? How quaint.', 'Careful. I\'ll take your voice box too.', 'Nice suit. I\'ll add it to the pile.'],
+  halfway: ['You\'re denting my best suit!', 'No matter. I can always build another.'],
+  shield: ['That shield was hand-picked from a whole world!', 'Fine. I\'ll collect a better one.'],
+};
+/** how far above the top of his hitbox the bubble's tail points (px): clear of his helmet, which rises about 29px above it */
+const BUBBLE_LIFT = 40;
+const CHAT = {
+  idle: ['Hello? Is anyone steering?', 'I could stand here all day. Actually, I\'d rather not.', 'Tick, tock. This world won\'t explore itself.'],
+  suit: ['Ooh, shiny!', 'Now that\'s more like it.', 'Look at me, all bolted up!'],
+  hurt: ['Ow! My bolts!', 'That rattled something loose.', 'Ouch. Who put that there?'],
+  lastLife: ['Careful now. I\'m down to my last spare parts.'],
+  boss: ['Uh-oh. {name} is a big one.', 'So that\'s {name}. I don\'t like the look of this.', 'Steady, Iggy. It\'s only {name}. Gulp.', 'Bolts! Here comes {name}.'],
+  taunt: ['Is that all you\'ve got, {name}?', 'Missed me! Rusty aim, {name}.', 'Ha! Right in the rivets.', 'You\'re all bark and no bolts, {name}.', 'I\'ve been hit harder by a rain cloud.', 'Pew pew! Did that tickle?'],
+  halfway: ['Halfway to the scrap heap, {name}!', 'Losing a few screws there, {name}?', 'You\'re looking a bit dented, {name}.'],
+  shield: ['There goes your shield. Now what, {name}?', 'Peekaboo! No more hiding, {name}.'],
+  victory: ['And stay down!', 'Scrap metal. Next!', 'Not bad for an old robot, huh?', 'Who\'s rusty now?'],
+  collector: ['So you\'re the one hauling off all the junk!', 'The Collector. Keep your claws off my parts!'],
+  collectorAgain: ['You again? And in a new suit!', 'Back for more, Collector? Me too.'],
+  oiled: ['Ahh, that\'s the stuff!', 'Smooth! Now watch me sprint.'],
+  green: ['Another piece of the puzzle!', 'Green and gleaming. In the pocket it goes.'],
+} as const;
+const OIL_QUIPS = [
+  'Creak... these joints could use some oil.',
+  'If I found an oil can, I could really sprint.',
+  'Squeak, squeak. Oil, anyone?',
+  'Oil. I need oil. Then watch me go!',
+  'Rusty knees. A drop of oil and I\'d fly.',
+];
 /** nothing to collect within this many px of a portal's middle (its doorway is 84 wide, and items are about 30) */
 const PORTAL_CLEAR = 64;
 const PORTAL_KEEP_CLEAR = (k: string) => k === 'bb' || k === 'ring' || k === 'pu';
@@ -352,6 +424,8 @@ export class PlayScene extends Phaser.Scene {
   private endWall?: Phaser.GameObjects.Graphics;
   /** the IMBORING cheat in a Portal Run: the next portal put up is the one to the Collector */
   private bossPortalNow = false;
+  /** Portal Run: this world still has to put its green breadboard down (it's new to Iggy since the last fight) */
+  private greenDue = false;
   private warping = false;
   /** Up was pressed since the last frame (the arrow or W, the d-pad or stick, or Jump on a touch screen) */
   private upTap = false;
@@ -396,6 +470,10 @@ export class PlayScene extends Phaser.Scene {
   private ghostBox?: Phaser.GameObjects.Rectangle;
   private secretAt = 3000;
   private secretPlaced = false;
+  /** secret breadboards collected towards the next suit upgrade */
+  private secretBB = 0;
+  /** whether this level has a golden breadboard (not once it's been found before, nor in a Portal Run) */
+  private goldenHere = false;
   // soldiers on the later levels shoot straight along the roof
   private bullets: Bullet[] = [];
   private soldierWarned = false;
@@ -500,6 +578,19 @@ export class PlayScene extends Phaser.Scene {
   /** sprinting: how long a direction has been held without stopping, which way, and how far he leans into it (radians) */
   private sprintT = 0;
   private sprintDir = 0;
+  /** Iggy's speech bubble (above his head, for a few seconds), how long it has left, how long he's been running without
+   *  the oil he'd need to sprint, and how long until he may grumble about it again */
+  private bubble?: Phaser.GameObjects.Container;
+  private bubbleT = 0;
+  private dryRunT = 0;
+  private oilQuipCD = 0;
+  private lastQuip = -1;
+  /** how long until he may say something else (see chat()), and how long he's been left standing still */
+  private chatCD = 0;
+  private idleT = 0;
+  /** the boss's speech bubble (its come-backs to Iggy), and how long it has left */
+  private bossBubble?: Phaser.GameObjects.Container;
+  private bossBubbleT = 0;
   private lean = 0;
   private fireCD = 0;
   private fireAnim = 0;
@@ -563,7 +654,9 @@ export class PlayScene extends Phaser.Scene {
     this.lastSec = -1;
     this.trace = [];
     this.secretAt = 2200 + this.rand() * 2800; // somewhere along the level a golden breadboard hides above a gap
-    this.secretPlaced = false;
+    this.goldenHere = false;
+    this.secretBB = 0;
+    this.secretPlaced = this.mode === 'portal'; // (a Portal Run has its green breadboards instead: no golden one, which counts towards the story's secret level)
     this.bullets.forEach((b) => { b.img.destroy(); b.trail.destroy(); });
     this.bullets = [];
     this.soldierWarned = false;
@@ -713,8 +806,8 @@ export class PlayScene extends Phaser.Scene {
     this.unstoppable = false;
     this.lives = this.live().startLives;
     // story mode: he starts in the suit he finished the last level in
-    this.rings = Math.max(0, Math.floor((this.registry.get('startRings') as number | undefined) ?? 0));
-    this.suitIdx = suitFor(this.rings);
+    this.rings = 0;
+    this.suitIdx = Phaser.Math.Clamp(Math.floor((this.registry.get('startSuit') as number | undefined) ?? 0), 0, SUITS.length - 1);
     this.goldPlate = true;
     this.maxX = 0;
     this.invuln = 0;
@@ -740,6 +833,14 @@ export class PlayScene extends Phaser.Scene {
     this.gunRate = 0;
     this.sprintT = 0;
     this.sprintDir = 0;
+    this.bubble = undefined;
+    this.bubbleT = 0;
+    this.dryRunT = 0;
+    this.oilQuipCD = OIL_QUIP_FIRST;
+    this.chatCD = 8;
+    this.idleT = 0;
+    this.bossBubble = undefined;
+    this.bossBubbleT = 0;
     this.lean = 0;
     this.lastHud = '';
     this.setUpPortalRun();
@@ -778,7 +879,9 @@ export class PlayScene extends Phaser.Scene {
       // a Portal Run names the world, not the story level
       this.banner(this.level.name);
       const first = this.portalRun.hop === 0;
-      this.announce(`${first ? 'Portal Run! Run, collect and look out for pairs of portals: stand in front of one and press Up to go through to the world it names. ' : 'Iggy steps out of a portal. '}${this.level.name}. ${this.level.blurb}${this.collector ? ' The Collector is waiting further on in this world.' : ''}`);
+      const green = this.collector ? ' The Collector is waiting further on in this world.' : this.greenDue ? ' A bright green breadboard is hidden high up somewhere in this world, before the first portals.'
+        : first ? '' : ' Iggy has been here since the last fight, so there is no green breadboard to find.';
+      this.announce(`${first ? `Portal Run! Run, collect and look out for pairs of portals: stand in front of one and press Up to go through to the world it names. Each world Iggy hasn't been to yet hides a bright green breadboard, and ${GREENS_NEEDED} of them open the way to the Collector. ` : 'Iggy steps out of a portal. '}${this.level.name}. ${this.level.blurb}${green}`);
       if (!first) this.arriveMidLevel();
     } else {
       this.banner(`Level ${this.level.number}: ${this.level.name}`);
@@ -957,10 +1060,12 @@ export class PlayScene extends Phaser.Scene {
         this.addItem('bb', x0 + (x1 - x0) * u, y);
       }
     }
-    // the level's secret: a golden breadboard high above a gap, out of reach of a plain jump
+    // the level's secret: a golden breadboard high above a gap, out of reach of a plain jump. Once it's been found it has
+    // done its job (opening the secret level), so it doesn't come back
     if (prev && !this.secretPlaced && b.x > this.secretAt && gap > 70) {
       this.secretPlaced = true;
-      this.addItem('secret', (prev.x + prev.w + b.x) / 2, Math.min(prev.top, b.top) - SECRET_RISE);
+      this.goldenHere = !this.goldenFound();
+      if (this.goldenHere) this.addItem('secret', (prev.x + prev.w + b.x) / 2, Math.min(prev.top, b.top) - SECRET_RISE);
     }
     // rooftop pylons
     const hazards: number[] = [];
@@ -1115,7 +1220,7 @@ export class PlayScene extends Phaser.Scene {
     });
     for (const rx of road) for (const ox of [-30, 0, 30]) {
       this.addItem('bb', rx + ox, y - 40);
-      this.items[this.items.length - 1].sprite.setTint(0xffe27a);
+      this.makeSecret(this.items[this.items.length - 1]);
     }
     const prizes: PowerId[] = sd < 0.5 ? ['star', 'spring', 'shield'] : ['star', 'gun', 'shield', 'turbo'];
     this.addItem('pu', road[road.length - 1], y - 48, prizes[Math.floor(this.rand() * prizes.length)]);
@@ -1162,7 +1267,7 @@ export class PlayScene extends Phaser.Scene {
       this.addItem('bb', x0 + dx, 108);
       const it = this.items[this.items.length - 1];
       it.bonus = true; // inside the span, so addItem has already left it out of the perfect-run count
-      it.sprite.setTint(0xffe27a);
+      this.makeSecret(it);
     }
     this.addItem('pu', x0 + 1130, 100, 'star');
   }
@@ -1230,7 +1335,7 @@ export class PlayScene extends Phaser.Scene {
     const add = (kind: 'bb' | 'pu', x: number, y: number, power?: PowerId) => {
       this.addItem(kind, x, y, power);
       const it = this.items[this.items.length - 1];
-      if (kind === 'bb') { it.bonus = true; this.bbSpawned--; it.sprite.setTint(0xffe27a); }
+      if (kind === 'bb') { it.bonus = true; this.bbSpawned--; this.makeSecret(it); }
       it.sprite.setVisible(false);
       t.items.push(it);
     };
@@ -1331,8 +1436,9 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private spawnBoss() {
+    this.reactToBoss();
     // in a Portal Run every boss is the Collector (even an arena opened by a cheat), at his next stage
-    if (this.portalRun && !this.collector) this.collector = Math.max(this.portalRun.collectors + 1, Math.floor(this.portalRun.hop / PORTAL_BOSS_EVERY));
+    if (this.portalRun && !this.collector) this.collector = this.portalRun.collectors + 1;
     if (this.level.style === 'plant' && !this.collector) { this.spawnReclaimer(); return; }
     const stage = COLLECTOR[Math.min(this.collector, COLLECTOR.length) - 1];
     const def = this.collector ? stage.def : BOSSES[this.level.style];
@@ -1448,7 +1554,9 @@ export class PlayScene extends Phaser.Scene {
       b.said = step;
       if (step === 2) this.music?.setIntensity(2);
       this.announce(step === 2 ? `${b.def.name} is half destroyed and fighting harder.` : `${b.def.name} at ${Math.round(frac * 100)} percent.`);
+      if (step === 2) this.chat(CHAT.halfway, 0.8, 'halfway');
     }
+    else if (b.hp > 0) this.chat(CHAT.taunt, 0.2, 'taunt'); // (now and then, a dig as a hit lands)
     if (b.hp <= 0) this.defeatBoss(b);
     this.emitHud(true);
   }
@@ -1471,6 +1579,8 @@ export class PlayScene extends Phaser.Scene {
     this.music?.setIntensity(0);
     this.banner(`${b.def.name} destroyed!`);
     this.announce(`${b.def.name} destroyed! Plus 1000 points.`);
+    this.chatCD = 0;
+    this.chat(CHAT.victory);
     b.sprite.setTexture(`${this.bossKey()}-a`).setScale(1);
     for (let i = 0; i < 6; i++) {
       this.time.delayedCall(i * 260, () => {
@@ -1494,7 +1604,7 @@ export class PlayScene extends Phaser.Scene {
       this.bonus += PERFECT_BONUS;
       this.time.delayedCall(4200, () => {
         this.banner('PERFECT RUN!');
-        this.announce(`Perfect run! Every breadboard, the secret ones and the golden breadboard, and Iggy was never hit once. Plus ${PERFECT_BONUS} points.`);
+        this.announce(`Perfect run! Every breadboard, the secret ones${this.goldenHere ? ' and the golden breadboard' : ''}, and Iggy was never hit once. Plus ${PERFECT_BONUS} points.`);
         this.sfx.perfect();
       });
       this.fireworks(30, 4000, 160);
@@ -1520,9 +1630,11 @@ export class PlayScene extends Phaser.Scene {
       return;
     }
     if (this.mode === 'portal') {
-      // the run goes on: two portals open in the arena
+      // the run goes on: two portals open in the arena, and the hunt for green breadboards starts again in every world
       this.bonus += 1500 * this.collector;
       this.portalRun!.collectors++;
+      this.portalRun!.greens = 0;
+      this.portalRun!.visited = [];
       this.time.delayedCall(2200, () => {
         if (this.over) return;
         this.announce(`Plus ${1500 * this.collector} points for beating the Collector. Two portals have opened in the arena.`);
@@ -1545,6 +1657,7 @@ export class PlayScene extends Phaser.Scene {
   /** What leaving this item behind costs the Perfect run, if anything: a golden or secret-road breadboard, or a secret
    *  switch passed without pressing it (so the road and its breadboards never appeared). */
   private perfectMiss(it: Item): string | undefined {
+    if (it.green) return undefined; // (the Portal Run's green breadboard is its own thing)
     if (it.kind === 'secret') return 'the golden breadboard was missed';
     if (it.kind === 'bb' && it.bonus) return 'a secret breadboard was missed';
     if (it.kind === 'switch' && !it.pressed) return 'a secret switch was passed';
@@ -2242,6 +2355,7 @@ export class PlayScene extends Phaser.Scene {
   private breakShield(b: BossState) {
     const sh = b.shield;
     if (!sh?.up) return;
+    this.chat(CHAT.shield, 0.6, 'shield');
     sh.up = false;
     sh.hp = 0;
     sh.t = SHIELD_DOWN;
@@ -3041,7 +3155,7 @@ export class PlayScene extends Phaser.Scene {
         } else if (f.state === 'hunt') {
           // swoops on the nearest breadboard ahead of Iggy
           if (!f.target || f.target.taken) {
-            f.target = this.items.find((o) => o.kind === 'bb' && !o.taken && o.sprite.visible && o.sprite.x > px + 70 && o.sprite.x < s.x + 260 && o.sprite.x > s.x - 380);
+            f.target = this.items.find((o) => o.kind === 'bb' && !o.green && !o.taken && o.sprite.visible && o.sprite.x > px + 70 && o.sprite.x < s.x + 260 && o.sprite.x > s.x - 380);
             if (!f.target) { f.state = 'leave'; break; }
           }
           const t = f.target.sprite, dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy) || 1;
@@ -3424,6 +3538,7 @@ export class PlayScene extends Phaser.Scene {
     this.banner(`New suit: ${s.name}`);
     this.announce(`${lead}: ${s.name}. ${s.blurb}${ABILITY[idx] ? ' New ability. ' + ABILITY[idx] : ''}`);
     this.dust(this.body.center.x, this.body.bottom, 8, 50, 40, 1.4);
+    this.chat(CHAT.suit, 0.6);
     this.debris(this.body.center.x, this.body.center.y, 'cog', 6, 1.2);
     this.debris(this.body.center.x, this.body.center.y, 'bolt', 6, 1.2);
     this.burst(this.body.center.x, this.body.center.y, [s.body, s.trim, 0xffffff], 28, 240);
@@ -3442,7 +3557,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.camLock !== null) return; // already at the boss
     if (this.portalRun && !this.collector) {
       // a Portal Run's boss is always in The Rift: put up the portal to him just ahead instead
-      this.portals.forEach((p) => { p.img.destroy(); p.swirl.destroy(); p.label.destroy(); });
+      this.portals.forEach((p) => this.dropPortal(p));
       this.portals = [];
       this.portalAt = null;
       this.bossPortalNow = true;
@@ -3500,7 +3615,6 @@ export class PlayScene extends Phaser.Scene {
     }
     if (hit === 'gold') {
       if (this.suitIdx === SUITS.length - 1) return;
-      this.rings = Math.max(this.rings, SUITS[SUITS.length - 1].need); // the suit follows the ring count, so lift that to match
       this.wearSuit(SUITS.length - 1, 'Cheat code! Suit unlocked');
     } else {
       const p = POWER.magnet;
@@ -3527,12 +3641,13 @@ export class PlayScene extends Phaser.Scene {
       const echo = this.add.image(it.sprite.x, it.sprite.y, 'ring-front').setDepth(11).setTint(0xffffff);
       this.tweens.add({ targets: echo, scale: 2.2, alpha: 0, duration: 380, onComplete: () => echo.destroy() });
     }
-    const idx = suitFor(this.rings);
-    if (idx !== this.suitIdx) {
-      if (idx === 4) this.game.events.emit('achieve', 'gold-suit');
-      this.wearSuit(idx, 'New suit unlocked');
-    }
-    this.announce(this.ringChain > 1 ? `Ring chain times ${this.ringChain}. Plus ${pts} points.` : `Ring. Plus ${pts} points.`);
+    // each ring oils his joints a little, a quick chain a little more (oil stacks, and with it he can sprint)
+    const oil = RING_OIL + (this.ringChain >= 3 ? RING_CHAIN_OIL : 0);
+    this.power.oil += oil;
+    this.oilPop(it.sprite.x, it.sprite.y, oil);
+    this.sayOnce('ring-oil', 'Rings oil Iggy\'s joints: each one adds a second of oil, and a quick chain of rings adds more. With oil he can sprint.');
+    this.announce(`${this.ringChain > 1 ? `Ring chain times ${this.ringChain}` : 'Ring'}. Plus ${pts} points and ${oil} ${oil === 1 ? 'second' : 'seconds'} of oil.`);
+    this.emitHud(true);
   }
 
   private addFlyer(b: Building) {
@@ -3986,6 +4101,7 @@ export class PlayScene extends Phaser.Scene {
     });
     this.items = this.items.filter((it) => {
       if (it.taken || it.sprite.x < left) {
+        if (it.green && !it.taken) this.announce('The green breadboard was left behind. There isn\'t another in this world.');
         if (it.kind === 'bb' && !it.bonus && !it.taken && !this.bbMissed) {
           this.bbMissed = true;
           this.announce('A breadboard got away. Not all breadboards collected this time.');
@@ -4349,14 +4465,140 @@ export class PlayScene extends Phaser.Scene {
     this.emitHud(true);
   }
 
+  /** Now and then, Iggy remarks on what just happened: one of `lines` (picked at random), with this `chance`, as long as he
+   *  hasn't spoken in the last CHAT_GAP seconds. It comes a moment after the event, so the game's own announcement of it is
+   *  read out first. With `reply`, the boss he's fighting answers back. */
+  private chat(lines: readonly string[], chance = 1, reply?: BossReply) {
+    if (this.over || this.chatCD > 0 || Math.random() > chance) return;
+    this.chatCD = CHAT_GAP;
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    // ({name} in a line is the boss he's fighting)
+    this.time.delayedCall(1100, () => {
+      if (this.over || this.warping) return;
+      this.speak(line.replace('{name}', this.boss?.def.name ?? 'you'));
+      if (reply) this.bossReply(reply);
+    });
+  }
+
+  /** A boss turns up: Iggy always has something to say about it, by name, once it has made its entrance, and it answers. */
+  private reactToBoss() {
+    this.chatCD = CHAT_GAP;
+    this.time.delayedCall(BOSS_REACT_DELAY, () => {
+      if (this.over || !this.boss) return;
+      const name = this.boss.def.name;
+      const lines = this.collector ? (this.collector > 1 ? CHAT.collectorAgain : CHAT.collector) : CHAT.boss;
+      this.speak(lines[Math.floor(Math.random() * lines.length)].replace('{name}', name));
+      this.bossReply('entrance');
+    });
+  }
+
+  /** The boss answers Iggy back, a moment after he speaks (the Collector in his own words). */
+  private bossReply(kind: BossReply) {
+    this.time.delayedCall(BOSS_REPLY_DELAY, () => {
+      const b = this.boss;
+      if (this.over || !b || b.state === 'dead') return;
+      const lines = (this.collector ? COLLECTOR_REPLY : BOSS_REPLY)[kind];
+      this.bossSay(b.def.name, lines[Math.floor(Math.random() * lines.length)]);
+    });
+  }
+
+  /** A speech bubble: rounded, outlined, with a tail pointing down to whoever is talking. Iggy's is white; a boss's is dark
+   *  red with a fiery edge, so the two never get mixed up. */
+  private makeBubble(text: string, boss: boolean) {
+    const t = this.add.text(0, -16, text, { fontFamily: 'system-ui, sans-serif', fontSize: '14px', fontStyle: 'bold', color: boss ? '#ffffff' : '#14161f', align: 'center', wordWrap: { width: 190 } }).setOrigin(0.5, 1);
+    const w = t.width + 18, h = t.height + 12;
+    const [fill, edge] = boss ? [0x3a0d0d, this.hc ? 0xffffff : 0xff7a1a] : [0xffffff, 0x000000];
+    const g = this.add.graphics();
+    g.fillStyle(fill, 1).lineStyle(2, edge, 1);
+    g.fillRoundedRect(-w / 2, -h - 10, w, h, 8).strokeRoundedRect(-w / 2, -h - 10, w, h, 8);
+    g.fillTriangle(-7, -11, 7, -11, 0, -1).lineBetween(-7, -10, 0, -1).lineBetween(7, -10, 0, -1); // the tail, down to the speaker
+    return this.add.container(0, 0, [g, t]).setDepth(13);
+  }
+
+  /** Iggy says something: a speech bubble over his head for a few seconds (and read out to screen readers). */
+  private speak(text: string) {
+    this.bubble?.destroy();
+    this.bubble = this.makeBubble(text, false);
+    this.bubbleT = 3.4;
+    this.updateBubble(0);
+    this.announce(`Iggy says: ${text}`);
+  }
+
+  /** The boss says something: its own bubble over its head (and read out to screen readers). */
+  private bossSay(name: string, text: string) {
+    this.bossBubble?.destroy();
+    this.bossBubble = this.makeBubble(text, true);
+    this.bossBubbleT = 3.4;
+    this.updateBubble(0);
+    this.announce(`${name} says: ${text}`);
+  }
+
+  /** Keep the speech bubbles over their speakers' heads (on screen), and fade each out when its time is up (a boss's goes
+   *  when the boss does). */
+  private updateBubble(dt: number) {
+    const cam = this.cameras.main;
+    const place = (c: Phaser.GameObjects.Container, x: number, y: number, left: number) => {
+      c.setPosition(Phaser.Math.Clamp(x, cam.scrollX + 110, cam.scrollX + W - 110), Math.max(80, y));
+      c.setAlpha(this.reduced ? 1 : Math.min(1, left / 0.4));
+    };
+    if (this.bubble) {
+      this.bubbleT -= dt;
+      if (this.bubbleT <= 0) { this.bubble.destroy(); this.bubble = undefined; }
+      else place(this.bubble, this.body.center.x, this.body.top - BUBBLE_LIFT, this.bubbleT);
+    }
+    if (this.bossBubble) {
+      this.bossBubbleT -= dt;
+      const b = this.boss;
+      if (this.bossBubbleT <= 0 || !b || b.state === 'dead') { this.bossBubble.destroy(); this.bossBubble = undefined; }
+      else { const r = this.bossBox(b); place(this.bossBubble, (r.x0 + r.x1) / 2, r.y0 - 8, this.bossBubbleT); }
+    }
+  }
+
   private announce(text: string) {
     this.game.events.emit('announce', text);
   }
 
   // ------------------------------------------------------------------ gameplay events
+  /** "+1s oil" rising from a ring as Iggy passes through it (with reduced motion it just shows, then fades). */
+  private oilPop(x: number, y: number, secs: number) {
+    const t = this.add.text(x, y - 24, `+${secs}s oil`, { fontFamily: 'system-ui, sans-serif', fontSize: '14px', fontStyle: 'bold', color: '#ffc34d', stroke: '#000', strokeThickness: 4 }).setOrigin(0.5).setDepth(14);
+    this.tweens.add({ targets: t, y: this.reduced ? t.y : t.y - 34, alpha: 0, delay: this.reduced ? 500 : 150, duration: 700, onComplete: () => t.destroy() });
+  }
+
+  /** A breadboard in a secret place: drawn violet, and counted towards a suit upgrade. */
+  private makeSecret(it: Item) {
+    it.secret = true;
+    it.sprite.setTexture('secret-board');
+  }
+
+  /** Ten secret breadboards: Iggy's suit goes up a level (in the top suit, its dented plating is mended, or else points). */
+  private secretUpgrade() {
+    this.secretBB -= SECRETS_FOR_SUIT;
+    const next = this.suitIdx + 1;
+    if (next < SUITS.length) {
+      if (next === SUITS.length - 1) this.game.events.emit('achieve', 'gold-suit');
+      this.wearSuit(next, `${SECRETS_FOR_SUIT} secret breadboards! Suit upgraded`);
+    } else if (!this.goldPlate) {
+      this.goldPlate = true;
+      this.sfx.suit();
+      this.banner('Plating mended!');
+      this.announce(`${SECRETS_FOR_SUIT} secret breadboards! The Gold Circuit's plating is mended: it can take a hit again.`);
+    } else {
+      this.bonus += 1000;
+      this.sfx.suit();
+      this.banner('+1000');
+      this.announce(`${SECRETS_FOR_SUIT} secret breadboards! Iggy's suit is already the best there is: plus 1000 points.`);
+    }
+  }
+
   private collectBreadboard(it: Item) {
     it.taken = true;
     this.breadboards++;
+    if (it.secret) {
+      this.secretBB++;
+      if (this.secretBB >= SECRETS_FOR_SUIT) this.secretUpgrade();
+      else if (this.secretBB === 1 || this.secretBB === SECRETS_FOR_SUIT - 1) this.announce(`Secret breadboard: ${this.secretBB} of ${SECRETS_FOR_SUIT}. ${SECRETS_FOR_SUIT} of them upgrade Iggy's suit.`);
+    }
     if (!it.bonus) this.bbCollected++;
     this.sfx.collect();
     this.debris(it.sprite.x, it.sprite.y, 'spark', this.reduced ? 2 : 5, 0.6);
@@ -4368,6 +4610,11 @@ export class PlayScene extends Phaser.Scene {
       this.debris(this.body.center.x, this.body.center.y, 'spark', this.reduced ? 3 : 12, 1.2);
     }
     this.emitHud(true);
+  }
+
+  /** Whether this level's golden breadboard has been found before (in any earlier game). */
+  private goldenFound() {
+    return ((this.registry.get('secrets') as string[] | undefined) ?? []).includes(this.level.id);
   }
 
   private collectSecret(it: Item) {
@@ -4433,6 +4680,7 @@ export class PlayScene extends Phaser.Scene {
       this.sfx.power();
       this.banner(p.label);
       this.announce(p.text);
+      if (id === 'oil') this.chat(CHAT.oiled, 0.7);
     }
     this.debris(it.sprite.x, it.sprite.y, 'spark', this.reduced ? 3 : 10, 1);
     this.emitHud(true);
@@ -4483,18 +4731,16 @@ export class PlayScene extends Phaser.Scene {
     }
     // a hit or a fall knocks the suit down one level instead of costing a life; only the plain starting suit has nothing left to lose
     if (this.suitIdx > 0 && !drown) {
-      const from = SUITS[this.suitIdx];
       this.releaseHang();
       this.suitIdx--;
-      // the suit comes from the ring count: he keeps the rings he had past the lost suit's threshold, but stays short of it
-      this.rings = Math.min(from.need - 1, SUITS[this.suitIdx].need + Math.max(0, this.rings - from.need));
+      this.chat(CHAT.hurt, 0.4);
       this.sfx.hurt();
       this.invuln = this.grace();
       this.debris(this.body.center.x, this.body.center.y, 'bolt', 5, 1.4);
       this.debris(this.body.center.x, this.body.center.y, 'cog', 4, 1.3);
       this.debris(this.body.center.x, this.body.center.y, 'spark', this.reduced ? 3 : 8, 1.4);
-      const left = from.need - this.rings;
-      const back = ` ${left} ${left === 1 ? 'ring wins' : 'rings win'} it back.`;
+      const left = SECRETS_FOR_SUIT - this.secretBB;
+      const back = ` ${left} more secret ${left === 1 ? 'breadboard wins' : 'breadboards win'} it back.`;
       if (fell) {
         const where = this.respawn();
         this.announce(`${ouch}. Suit downgraded to ${SUITS[this.suitIdx].name}.${back} ${where}`);
@@ -4509,6 +4755,8 @@ export class PlayScene extends Phaser.Scene {
     this.lives--;
     this.sfx.hurt();
     this.stumble = 1;
+    if (this.lives === 1) { this.chatCD = 0; this.chat(CHAT.lastLife); }
+    else if (this.lives > 1) this.chat(CHAT.hurt, 0.4);
     this.debris(this.body.center.x, this.body.center.y, 'bolt', 5, 1.4);
     this.debris(this.body.center.x, this.body.center.y, 'cog', 3, 1.2);
     this.debris(this.body.center.x, this.body.center.y, 'spark', this.reduced ? 3 : 8, 1.4);
@@ -4517,10 +4765,9 @@ export class PlayScene extends Phaser.Scene {
       this.gameOver();
       return;
     }
-    // losing a life strips the upgrades: back to the first suit, and the ring count starts again
+    // losing a life strips the upgrades: back to the first suit
     const lostSuit = this.suitIdx > 0;
     this.suitIdx = 0;
-    this.rings = 0;
     const where = this.respawn();
     this.announce(
       (reason === 'fall' ? `Iggy fell. ${this.lives} ${this.lives === 1 ? 'life' : 'lives'} left.` : drown ? `Iggy sank to the bottom and his circuits flooded. ${this.lives} ${this.lives === 1 ? 'life' : 'lives'} left.` : `${this.hitWord(reason)}! ${this.lives} ${this.lives === 1 ? 'life' : 'lives'} left.`) +
@@ -4600,7 +4847,7 @@ export class PlayScene extends Phaser.Scene {
       best = score;
       try { localStorage.setItem(bestKey, String(best)); } catch { /* ignore */ }
     }
-    const state: GameOverState = { level: this.level.id, score, breadboards: this.breadboards, distance: Math.floor(this.maxX / 10), suit: SUITS[this.suitIdx].name, rings: this.rings, best, newBest, perfect: won && this.isPerfect(), flawless: won && this.isFlawless(), untouched: won && !this.bossHurtIggy, mode: this.mode, time: Math.round(this.runTime * 1000), trace: won && this.mode === 'time' ? this.trace : undefined,
+    const state: GameOverState = { level: this.level.id, score, breadboards: this.breadboards, distance: Math.floor(this.maxX / 10), suit: SUITS[this.suitIdx].name, suitIdx: this.suitIdx, best, newBest, perfect: won && this.isPerfect(), flawless: won && this.isFlawless(), untouched: won && !this.bossHurtIggy, mode: this.mode, time: Math.round(this.runTime * 1000), trace: won && this.mode === 'time' ? this.trace : undefined,
       ...(this.portalRun ? { portals: this.portalRun.hop, collectors: this.portalRun.collectors, distance: this.runDist + Math.floor(this.maxX / 10) } : {}) };
     this.game.events.emit(won ? 'complete' : 'gameover', state);
   }
@@ -4625,13 +4872,14 @@ export class PlayScene extends Phaser.Scene {
 
   /** At the start of each world of a Portal Run: carry over what Iggy had, and work out whether the Collector waits here. */
   private setUpPortalRun() {
-    this.portals.forEach((p) => { p.img.destroy(); p.swirl.destroy(); p.label.destroy(); });
+    this.portals.forEach((p) => this.dropPortal(p));
     this.portals = [];
     this.portalSaid = false;
     this.pairsPlaced = 0;
     this.worldEnd = null;
     this.endWall = undefined;
     this.bossPortalNow = false;
+    this.greenDue = false;
     this.warping = false;
     this.upTap = false;
     this.portalAt = null;
@@ -4644,13 +4892,20 @@ export class PlayScene extends Phaser.Scene {
     if (!run) return;
     if (this.level.id === RIFT.id) this.nextPortalX = 1100; // (the first pair comes up soon; he can keep running to the next)
     if (run.hop > 0) this.cameras.main.fadeIn(this.reduced ? 250 : 450, 255, 255, 255); // out of the warp
-    // every few portals, this world ends with the Collector instead of more portals
-    if (run.hop > 0 && (run.boss || run.hop % PORTAL_BOSS_EVERY === 0) && this.level.id === RIFT.id) this.collector = Math.max(run.collectors + 1, Math.floor(run.hop / PORTAL_BOSS_EVERY));
+    run.greens ??= 0;
+    run.visited ??= [];
+    // back through the Collector's portal, this world ends with him instead of more portals
+    if (run.hop > 0 && run.boss && this.level.id === RIFT.id) this.collector = run.collectors + 1;
+    // a world Iggy hasn't been to since the last fight hides a green breadboard (one he has been to has none left)
+    else if (run.hop > 0 && this.level.id !== RIFT.id && !run.visited.includes(this.level.id)) {
+      run.visited.push(this.level.id);
+      this.greenDue = true;
+    }
     const c = run.carry;
     if (!c) return;
     this.lives = c.lives;
     this.rings = c.rings;
-    this.suitIdx = suitFor(c.rings);
+    this.suitIdx = c.suit ?? suitFor(c.rings);
     this.goldPlate = c.goldPlate;
     this.gunLevel = c.gunLevel;
     this.gunRate = c.gunRate;
@@ -4658,6 +4913,7 @@ export class PlayScene extends Phaser.Scene {
     this.unstoppable = c.unstoppable; // (the cheat, if it was on)
     this.invuln = c.invuln;
     this.breadboards = c.breadboards;
+    this.secretBB = c.secrets ?? 0;
     this.bonus = c.score - c.breadboards * 25; // (so the score carries on from where it was)
     this.runDist = c.dist;
   }
@@ -4665,14 +4921,23 @@ export class PlayScene extends Phaser.Scene {
   /** Two portals on a roof ahead, each leading to a different world (picked by the run's seed), named above it. */
   private placePortals(x1: number, x2: number, top: number) {
     const run = this.portalRun!;
-    // every few portals there's no choice: one portal, back to The Rift, where the Collector waits
-    const toBoss = this.bossPortalNow || (run.hop + 1) % PORTAL_BOSS_EVERY === 0;
+    // with all the green breadboards found there's no choice: one portal, back to The Rift, where the Collector waits
+    const toBoss = this.bossPortalNow || run.greens >= GREENS_NEEDED;
     this.bossPortalNow = false;
     // (each pair in a world leads somewhere new, all from the run's seed)
     const rng = seededRandom(((run.seed ^ (run.hop * 2654435761)) + this.pairsPlaced++ * 40503) >>> 0 || 1);
     const others = run.pool.filter((id) => id !== this.level.id);
     const from = others.length >= 2 ? others : run.pool;
-    const a = from[Math.floor(rng() * from.length)];
+    // one of the pair always leads to a world with a green breadboard still in it. If every world has been searched, they
+    // all get one again (all but this one), so the fifth can always be found
+    let fresh = from.filter((id) => this.hasGreen(id));
+    if (!toBoss && !fresh.length) {
+      run.visited = run.visited.filter((id) => id === this.level.id);
+      fresh = from.filter((id) => this.hasGreen(id));
+      if (fresh.length) this.announce('Every world has been searched, so new green breadboards have turned up in all of them.');
+    }
+    const pick = fresh.length ? fresh : from;
+    const a = pick[Math.floor(rng() * pick.length)];
     const rest = from.filter((id) => id !== a);
     const b = rest.length ? rest[Math.floor(rng() * rest.length)] : a;
     for (const [x, dest] of (toBoss ? [[(x1 + x2) / 2, RIFT.id]] : [[x1, a], [x2, b]]) as [number, string][]) {
@@ -4680,7 +4945,11 @@ export class PlayScene extends Phaser.Scene {
       const swirl = this.add.image(x, top - 60, 'portal-swirl').setDepth(7.1).setAlpha(0.8);
       const label = this.add.text(x, top - 138, this.portalName(dest, toBoss), { fontFamily: 'system-ui, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#ffffff', stroke: '#000', strokeThickness: 5, align: 'center', backgroundColor: this.hc ? '#000000' : undefined, padding: { x: 4, y: 2 } }).setOrigin(0.5, 1).setDepth(12);
       if (!this.reduced) this.tweens.add({ targets: img, scaleX: 1.06, scaleY: 0.97, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-      this.portals.push({ x, top, dest, boss: toBoss, img, swirl, label });
+      const piece = this.hasGreen(dest) && !toBoss ? this.add.image(x, top, 'puzzle').setDepth(12) : undefined;
+      if (piece && !this.reduced) this.tweens.add({ targets: piece, scale: 1.15, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      const p: Portal = { x, top, dest, boss: toBoss, img, swirl, label, piece };
+      this.placePiece(p);
+      this.portals.push(p);
     }
     this.portalSaid = false;
   }
@@ -4689,6 +4958,7 @@ export class PlayScene extends Phaser.Scene {
   private updatePortals(dt: number) {
     const run = this.portalRun;
     if (!run || this.over || this.warping) return;
+    if (this.greenDue) this.placeGreen();
     // the next pair: on the first wide enough roof past the edge of the screen (not in a world that ends with the Collector)
     if (!this.collector && !this.portals.length && this.maxX > this.nextPortalX - 900) {
       const edge = this.cameras.main.scrollX + W + 40;
@@ -4706,7 +4976,8 @@ export class PlayScene extends Phaser.Scene {
     if (this.portals.length && !this.portalSaid && this.portals[0].x < cam.scrollX + W - 60) {
       this.portalSaid = true;
       const [l, r] = this.portals;
-      this.announce(r ? `Two portals ahead. The first leads to ${levelById(l.dest).name}, the second to ${levelById(r.dest).name}. Stand in front of one and press Up to go through.`
+      const to = (p: Portal) => `${levelById(p.dest).name}${this.hasGreen(p.dest) ? ' (it has a green breadboard)' : ''}`;
+      this.announce(r ? `Two portals ahead. The first leads to ${to(l)}, the second to ${to(r)}. Stand in front of one and press Up to go through.`
         : 'A portal ahead, back to The Rift: the Collector is waiting there. Stand in front of it and press Up to go through.');
     }
     // standing in front of one: Up goes through it (anyone can walk on past to the other)
@@ -4716,18 +4987,19 @@ export class PlayScene extends Phaser.Scene {
     this.upTap = false;
     const at = this.portals.find((p) => Math.abs(body.center.x - p.x) < 30 && body.bottom > p.top - 20 && body.bottom < p.top + 8) ?? null;
     if (at !== this.portalAt) {
-      this.portalAt?.label.setText(this.portalName(this.portalAt.dest, this.portalAt.boss)).setColor('#ffffff');
+      if (this.portalAt) { this.portalAt.label.setText(this.portalName(this.portalAt.dest, this.portalAt.boss)).setColor('#ffffff'); this.placePiece(this.portalAt); }
       this.portalAt = at;
       if (at) {
         at.label.setText(`↑ Up to enter\n${this.portalName(at.dest, at.boss).slice(2)}`).setColor('#ffe14a');
-        this.announce(`In front of the portal to ${at.boss ? 'The Rift, where the Collector waits' : levelById(at.dest).name}. Press Up to go through.`);
+        this.placePiece(at);
+        this.announce(`In front of the portal to ${at.boss ? 'The Rift, where the Collector waits' : levelById(at.dest).name + (this.hasGreen(at.dest) ? ', which has a green breadboard' : '')}. Press Up to go through.`);
       }
     }
     if (at && up) this.enterPortal(at);
     // portals left behind are cleared away
     this.portals = this.portals.filter((p) => {
       if (p.x > cam.scrollX - 200 || this.camLock !== null) return true;
-      p.img.destroy(); p.swirl.destroy(); p.label.destroy();
+      this.dropPortal(p);
       return false;
     });
   }
@@ -4793,9 +5065,83 @@ export class PlayScene extends Phaser.Scene {
     this.announce('The way ahead is sealed. The only way on is the portal to The Rift, where the Collector waits.');
   }
 
-  /** The name over a portal: the world it leads to (or, back to The Rift, who waits there). */
+  /** The name over a portal: the world it leads to (or, back to The Rift, who waits there). A puzzle piece beside it says
+   *  the world still hides a green breadboard (see placePiece). */
   private portalName(dest: string, boss = false) {
     return boss ? '→ The Rift: the Collector' : `→ ${levelById(dest).name}`;
+  }
+
+  /** Put a portal's puzzle piece just right of its name (the sign's bottom line), wherever the sign's text has left it. */
+  private placePiece(p: Portal) {
+    p.piece?.setPosition(p.label.x + p.label.displayWidth / 2 + 16, p.label.y - 12);
+  }
+
+  /** Take a portal down: the doorway, its swirl, its sign and any puzzle piece. */
+  private dropPortal(p: Portal) {
+    p.img.destroy(); p.swirl.destroy(); p.label.destroy(); p.piece?.destroy();
+  }
+
+  /** Whether a world still has a green breadboard to find (Iggy hasn't been there since the last fight with the Collector). */
+  private hasGreen(id: string) {
+    const run = this.portalRun;
+    return !!run && id !== RIFT.id && run.greens < GREENS_NEEDED && !run.visited.includes(id);
+  }
+
+  /** This world's green breadboard: hidden high over a gap ahead (off the edge of the screen, before the first portals), out of
+   *  reach of a single jump, so it takes a double jump at the right moment. With no gap that suits, high over a roof instead. */
+  private placeGreen() {
+    const edge = this.cameras.main.scrollX + W + 40, before = this.nextPortalX - 300;
+    const ok = (b: Building) => !b.dune && !b.cliff && !b.wind;
+    let spot: { x: number; y: number } | null = null;
+    for (let i = 0; i + 1 < this.buildings.length && !spot; i++) {
+      const a = this.buildings[i], b = this.buildings[i + 1];
+      const x0 = a.x + a.w, w = b.x - x0;
+      if (x0 < edge || x0 + w / 2 > before || w < 70 || w > 220 || !ok(a) || !ok(b) || Math.abs(a.top - b.top) > 90) continue;
+      if (this.pools.some((p) => p.x1 > x0 && p.x0 < b.x)) continue; // (not over water: he could swim up to it)
+      spot = { x: x0 + w / 2, y: Math.min(a.top, b.top) - GREEN_HIGH };
+    }
+    // (the portals are nearly due: settle for a roof)
+    if (!spot && this.maxX > this.nextPortalX - 1300) {
+      const b = this.buildings.find((r) => r.x > edge && r.w >= 120 && !r.cliff);
+      if (b) spot = { x: b.x + b.w / 2, y: b.top - GREEN_HIGH };
+    }
+    if (!spot) return;
+    this.greenDue = false;
+    this.addItem('bb', spot.x, Math.max(70, spot.y));
+    const it = this.items[this.items.length - 1];
+    if (!it.bonus) this.bbSpawned--; // (it isn't one of the level's breadboards: missing it never costs a perfect run)
+    it.bonus = true;
+    it.green = true;
+    it.sprite.setTexture('green-board');
+    if (!this.reduced) this.tweens.add({ targets: it.sprite, scale: 1.12, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+
+  /** A green breadboard: one more towards the Collector, and with the last of them the next portal leads to him. */
+  private collectGreen(it: Item) {
+    it.taken = true;
+    const run = this.portalRun!;
+    run.greens++;
+    this.bonus += 250;
+    this.sfx.secret();
+    this.debris(it.sprite.x, it.sprite.y, 'spark', this.reduced ? 4 : 14, 1.1);
+    const left = GREENS_NEEDED - run.greens;
+    if (left > 0) {
+      this.banner(`Green breadboard ${run.greens} of ${GREENS_NEEDED}`);
+      this.chat(CHAT.green, 0.7);
+      this.announce(`Green breadboard! ${run.greens} of ${GREENS_NEEDED}, plus 250 points. ${left} more and the way to the Collector opens. Each world Iggy hasn't been to yet hides one.`);
+    } else {
+      this.banner('The way to the Collector is open!');
+      this.announce(`All ${GREENS_NEEDED} green breadboards! The next portal leads back to The Rift, where the Collector waits.`);
+      // any portals still ahead give way to his, which comes up soon
+      const ahead = this.portals.filter((p) => p.x > this.body.center.x + 40);
+      if (ahead.length) {
+        ahead.forEach((p) => this.dropPortal(p));
+        this.portals = this.portals.filter((p) => !ahead.includes(p));
+        if (this.portalAt && ahead.includes(this.portalAt)) this.portalAt = null;
+      }
+      if (!this.portals.length) this.nextPortalX = Math.min(this.nextPortalX, this.maxX + 900);
+    }
+    this.emitHud(true);
   }
 
   /** Two places on this roof for a pair of portals, clear of anything that would hurt Iggy while he stands there and far
@@ -4844,11 +5190,11 @@ export class PlayScene extends Phaser.Scene {
     this.body.setAllowGravity(false);
     this.sfx.secret();
     this.announce(`Through the portal to ${levelById(p.dest).name}!`);
-    const carry: Carry = { score: this.score(), breadboards: this.breadboards, lives: this.lives, rings: this.rings, goldPlate: this.goldPlate, gunLevel: this.gunLevel, gunRate: this.gunRate, power: { ...this.power }, dist: this.runDist + Math.floor(Math.max(0, this.maxX) / 10), unstoppable: this.unstoppable, invuln: this.invuln };
+    const carry: Carry = { score: this.score(), breadboards: this.breadboards, secrets: this.secretBB, lives: this.lives, rings: this.rings, suit: this.suitIdx, goldPlate: this.goldPlate, gunLevel: this.gunLevel, gunRate: this.gunRate, power: { ...this.power }, dist: this.runDist + Math.floor(Math.max(0, this.maxX) / 10), unstoppable: this.unstoppable, invuln: this.invuln };
     this.registry.set('portalRun', { ...run, hop: run.hop + 1, carry, boss: !!p.boss } satisfies PortalRun);
     this.registry.set('level', p.dest);
     this.registry.set('seed', ((run.seed + (run.hop + 1) * 7919) >>> 0) || 1); // (each world's layout comes from the run's seed)
-    this.registry.set('startRings', this.rings);
+    this.registry.set('startSuit', this.suitIdx);
     if (!this.reduced) this.tweens.add({ targets: this.player, x: p.x, y: p.top - 50, scale: 0.1, angle: 540, duration: 520, ease: 'Quad.easeIn' });
     this.cameras.main.fadeOut(this.reduced ? 300 : 600, 255, 255, 255);
     this.time.delayedCall(this.reduced ? 320 : 640, () => this.scene.restart());
@@ -5131,7 +5477,7 @@ export class PlayScene extends Phaser.Scene {
   private emitHud(force = false) {
     const next = SUITS[this.suitIdx + 1];
     const state: HudState = {
-      level: this.portalRun ? `Portal Run: ${this.level.name} · ${this.portalRun.hop} ${this.portalRun.hop === 1 ? 'portal' : 'portals'}` : `Level ${this.level.number}: ${this.level.name}${this.mode === 'time' ? ' (Time attack)' : this.mode === 'endless' ? ' (Endless)' : this.seed ? ' (Daily challenge)' : ''}`,
+      level: this.portalRun ? `Portal Run: ${this.level.name}` : `Level ${this.level.number}: ${this.level.name}${this.mode === 'time' ? ' (Time attack)' : this.mode === 'endless' ? ' (Endless)' : this.seed ? ' (Daily challenge)' : ''}`,
       goal: this.level.goal ?? BOSS_SCORE,
       mode: this.mode,
       time: Math.floor(this.runTime),
@@ -5144,8 +5490,11 @@ export class PlayScene extends Phaser.Scene {
       flawless: !this.flawlessLost,
       suit: SUITS[this.suitIdx].name,
       nextSuit: next?.name ?? null,
-      nextSuitNeed: next ? next.need - this.rings : 0,
+      nextSuitNeed: next ? SECRETS_FOR_SUIT - this.secretBB : 0,
       goldPlate: this.suitIdx === SUITS.length - 1 ? this.goldPlate : null,
+      secrets: this.secretBB,
+      secretsFor: SECRETS_FOR_SUIT,
+      greens: this.portalRun ? Math.min(this.portalRun.greens, GREENS_NEEDED) : null,
       powerUps: [
         ...(Object.keys(this.power) as PowerId[])
           .filter((k) => this.power[k] > 0)
@@ -5258,9 +5607,25 @@ export class PlayScene extends Phaser.Scene {
       // sprint: with oil in his joints, keep a direction held (not crouching, not pushing against a wall) and he speeds up
       const dirHeld = left === right ? 0 : left ? -1 : 1;
       const blockedAhead = dirHeld < 0 ? body.blocked.left || body.touching.left : body.blocked.right || body.touching.right;
-      if (this.power.oil > 0 && dirHeld !== 0 && dirHeld === this.sprintDir && !this.ducked && !blockedAhead && !this.hang) this.sprintT += dt;
+      if (this.power.oil > 0 && this.live().autoSprint !== false && dirHeld !== 0 && dirHeld === this.sprintDir && !this.ducked && !blockedAhead && !this.hang) this.sprintT += dt;
       else this.sprintT = 0;
       this.sprintDir = dirHeld;
+      // running along with dry joints (he'd be sprinting if he had oil): now and then he grumbles about it
+      const dry = dirHeld !== 0 && this.power.oil <= 0 && this.live().autoSprint !== false && !this.ducked && !this.hang && !this.inWater; // (jumps along the way included)
+      this.dryRunT = dry ? this.dryRunT + dt : 0;
+      this.oilQuipCD -= dt;
+      if (this.dryRunT > 2.5 && this.oilQuipCD <= 0 && this.chatCD <= 0 && this.camLock === null && !this.bubble) {
+        this.oilQuipCD = OIL_QUIP_EVERY + Math.random() * 30;
+        let i = Math.floor(Math.random() * OIL_QUIPS.length);
+        if (i === this.lastQuip) i = (i + 1) % OIL_QUIPS.length;
+        this.lastQuip = i;
+        this.chatCD = CHAT_GAP;
+        this.speak(OIL_QUIPS[i]);
+      }
+      // left standing about, he gets restless
+      this.chatCD -= dt;
+      this.idleT = dirHeld === 0 && ground && !this.ducked && !this.hang ? this.idleT + dt : 0;
+      if (this.idleT > 9) { this.idleT = -30; this.chat(CHAT.idle); }
       const sprint = Phaser.Math.Clamp((this.sprintT - SPRINT_AFTER) / SPRINT_RAMP, 0, 1);
       target *= 1 + SPRINT_BOOST * sprint;
       this.lean += ((this.reduced ? 0 : 0.13 * sprint) - this.lean) * Math.min(1, dt * 8);
@@ -5527,13 +5892,19 @@ export class PlayScene extends Phaser.Scene {
               it.baseY = s.y;
             }
           }
+          if (it.green && !it.hint && Math.abs(px - s.x) < 420) {
+            it.hint = true;
+            this.sfx.secretNear();
+            this.announce('A bright green breadboard floats high up ahead. Double jump to reach it.');
+          }
           if (it.kind === 'secret' && !it.hint && Math.abs(px - s.x) < 380) {
             it.hint = true;
             this.sfx.secretNear();
             this.announce('Something golden glimmers high above the gap ahead.');
           }
-          if (Math.hypot(px - s.x, py - s.y) < (it.kind === 'bb' ? 30 : it.kind === 'secret' ? 40 : 34)) {
+          if (Math.hypot(px - s.x, py - s.y) < (it.green || it.kind === 'secret' ? 40 : it.kind === 'bb' ? 30 : 34)) {
             if (it.kind === 'secret') this.collectSecret(it);
+            else if (it.green) this.collectGreen(it);
             else if (it.kind === 'bb') this.collectBreadboard(it);
             else this.collectPower(it);
           }
@@ -5653,6 +6024,7 @@ export class PlayScene extends Phaser.Scene {
     // on the dunes his feet follow the smoothed slope, not the 8px steps of the columns underneath
     const surf = this.grounded && !this.hang && this.onDuneSand() ? this.duneSurface(body.center.x) : undefined;
     this.robot.setPosition(body.center.x, (surf ?? body.bottom) + 1);
+    this.updateBubble(dt);
     // cartoon squash & stretch: stretch while rising/falling fast, squash on landing
     const grounded = this.grounded;
     const stretch = this.reduced || grounded ? 0 : Phaser.Math.Clamp(Math.abs(body.velocity.y) / 1800, 0, 0.18);
@@ -5698,6 +6070,7 @@ export class PlayScene extends Phaser.Scene {
         ig.show({
           suit: this.suitIdx, gun: this.gun(), fire: this.fireAnim, charge: this.charge > 0.08 ? this.charge / CHARGE_FULL : 0, x: this.robot.x, y: this.robot.y, scaleX: this.robot.scaleX, scaleY: this.robot.scaleY, spin, alpha: this.robot.alpha,
           onGround: grounded, vx: body.velocity.x, footSpeed: this.footSpeed, scramble: this.scrambling, vy: body.velocity.y, duck: this.duckAmt, hanging: !!this.hang, climb: this.hang?.climb ?? -1, kick: this.hangKick(), tuck: this.tuckT > 0 && !grounded, dash: this.dashT > 0, pound: this.pounding, fidget: !this.reduced, sway: !this.reduced,
+          glass: HELMET_GLOW[this.artStyle()] ?? 0x9ab8ff, glassGlow: this.level.id === RIFT.id ? HELMET_GLOW_RIFT : HELMET_GLOW_STRENGTH,
         });
       } else ig.hide();
     }

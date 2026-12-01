@@ -144,7 +144,7 @@ const GOALS: { id: Goal; text: string }[] = [
               <li>Press it again in the air for a double jump. Golden breadboards hang over gaps where you need one.</li>
               <li>Hanging from a ledge, press it to climb up.</li>
               <li>In the Sunken Locks, jump to get Iggy out of the flooded water.</li>
-              <li>In a Portal Run, stand in front of a portal and press Up to go through it.</li>
+              <li>In a Portal Run, stand in front of a portal and press Up to go through it. Each world you haven’t been to yet hides a bright green breadboard high up: five of them open the way to the Collector. A green puzzle piece on a portal’s sign means the world it leads to still has one.</li>
               <li>In a secret tunnel, jump up through the hatch at the far end to climb out.</li>
               <li>In the Gold Circuit suit, keep holding it after a double jump to fly on jets for about three seconds, then glide.</li>
             </ul>

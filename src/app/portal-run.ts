@@ -18,5 +18,5 @@ export function portalStart(): string {
 }
 
 export function newPortalRun(seed: number, pool: string[]): PortalRun {
-  return { seed, hop: 0, collectors: 0, pool, carry: null };
+  return { seed, hop: 0, collectors: 0, pool, carry: null, greens: 0, visited: [] };
 }

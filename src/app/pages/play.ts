@@ -20,23 +20,50 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
   styles: `
     :host { display: block; padding: 1rem; }
     main { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 1rem; width: 100%; margin: 0 auto;
-           --stage-w: min(100%, max(480px, calc((100dvh - 13rem) * 16 / 9))); }
+           --stage-w: min(100%, max(480px, calc((100dvh - 8.5rem) * 16 / 9))); }
     .screen { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; justify-items: center; width: 100%; }
     .screen > * { width: var(--stage-w); box-sizing: border-box; }
-    .screen:not(.touch) > .hud { width: 100%; } /* the status bar spans the window, so it stays on one line where it can */
     .screen:fullscreen { background: var(--bg); padding: .75rem; align-content: center; justify-items: center; overflow: auto;
-                         --stage-w: min(100%, calc((100dvh - 8.5rem) * 16 / 9)); }
-    .hud { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .5rem 1.25rem; align-items: start; margin: 0;
-           padding: .6rem 1rem; background: var(--panel); border: 2px solid var(--border); border-radius: 12px; list-style: none; }
-    .hud li { display: flex; flex-direction: column; min-width: 0; }
-    .hud .label { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
-    .hud b { font-size: 1.15rem; line-height: 1.25; font-variant-numeric: tabular-nums; }
-    .hud .sub { font-size: .8rem; opacity: .8; }
-    .hud .lvl { grid-column: span 2; }
-    @media (max-width: 30rem) { .hud { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hud .lvl, .hud .boss { grid-column: 1 / -1; } }
-    .hud .boss { grid-column: span 2; } .hud .boss meter { width: 100%; height: 1rem; }
-    .pills { display: flex; flex-wrap: wrap; gap: .35rem; }
-    .pill { display: inline-block; padding: 0 .6rem; border: 2px solid var(--accent); border-radius: 999px; font-size: .9rem; }
+                         --stage-w: min(100%, calc((100dvh - 5rem) * 16 / 9)); }
+    /* The HUD: the game's status laid over the top of the stage, on small dark glass plates, scaled to the stage's width */
+    .stage { container-type: inline-size; }
+    .hud { position: absolute; z-index: 2; inset: 0 0 auto; margin: 0; padding: .7em .8em 0; list-style: none; display: flex; align-items: stretch; gap: .45em;
+           pointer-events: none; color: #fff; font: 600 clamp(9px, 1.35cqi, 16px)/1.15 'Barlow', system-ui, sans-serif; }
+    .hud > li { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: .35em .75em .42em; border-radius: .6em;
+                background: linear-gradient(rgb(16 20 40 / .86), rgb(6 8 18 / .84)); border: 1px solid rgb(255 255 255 / .16);
+                box-shadow: 0 .25em .8em rgb(0 0 0 / .35), inset 0 1px rgb(255 255 255 / .08); backdrop-filter: blur(4px); }
+    .hud .label { font-size: .68em; letter-spacing: .16em; text-transform: uppercase; color: #cfd2e6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hud b { font: 800 1.6em/1 'Big Shoulders Display Variable', 'Arial Narrow', Impact, sans-serif; letter-spacing: .02em; font-variant-numeric: tabular-nums;
+             text-shadow: 0 1px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hud b small { font-size: .62em; color: #cfd2e6; }
+    /* the small print is for screen readers: on screen the plates stay small */
+    .hud .sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .hud .lvl { flex: 0 1 auto; max-width: 22em; }
+    .hud .lvl b, .hud .suit b { font-size: 1.15em; text-transform: uppercase; letter-spacing: .04em; }
+    .hud .boss { flex: 1 1 14em; max-width: 26em; margin-inline: auto; }
+    .hud .boss .bar { display: block; height: .75em; margin-top: .3em; border-radius: 99px; background: rgb(255 255 255 / .14); border: 1px solid #000; overflow: hidden; }
+    .hud .boss .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ff3d3d, #ffb347); transition: width .2s; }
+    .hud .boss .note { margin-top: .3em; font-size: .8em; line-height: 1.25; color: var(--accent); }
+    .hud .bb { margin-left: auto; }
+    .hud .icon { flex-direction: row; align-items: center; gap: .4em; }
+    .hud .icon svg { width: 1.45em; height: 1.45em; flex: none; filter: drop-shadow(0 1px 0 #000); }
+    .hud .pups { flex-direction: row; flex-wrap: wrap; align-items: center; align-content: center; gap: .3em; padding: .35em .45em; max-width: 19em; }
+    .hud .pill { padding: .15em .55em; border-radius: 99px; border: 1px solid var(--accent); background: rgb(255 210 63 / .14); font-size: .82em; white-space: nowrap; }
+    .hud .pill em { font-style: normal; font-weight: 800; color: var(--accent); }
+    /* a small stage: the level and suit names tuck away (still read out) */
+    @container (max-width: 600px) {
+      .hud { font-size: 10px; padding: .5em .5em 0; gap: .3em; }
+      .hud .lvl, .hud .suit { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+    }
+    @media (prefers-reduced-motion: reduce) { .hud .boss .bar i { transition: none; } }
+    :root[data-contrast='high'] .hud > li { background: #000; border-color: #fff; backdrop-filter: none; }
+    :root[data-contrast='high'] .hud .label, :root[data-contrast='high'] .hud b small { color: #fff; }
+    @media (forced-colors: active) {
+      .hud > li { background: Canvas; border-color: CanvasText; backdrop-filter: none; }
+      .hud .label, .hud b small { color: CanvasText; }
+      .hud .boss .bar { border-color: CanvasText; } .hud .boss .bar i { forced-color-adjust: none; background: Highlight; }
+      .hud .pill { border-color: CanvasText; } .hud .pill em, .hud .boss .note { color: CanvasText; }
+    }
     /* Fill the window: as wide as fits while keeping 16:9 and leaving room for the HUD and buttons */
     .stage { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 14px; border: 2px solid var(--border);
              box-shadow: 0 12px 40px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .04); overflow: clip; }
@@ -84,27 +111,20 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
       main { --stage-w: min(100%, calc((100dvh - 7.5rem) * 16 / 9)); }
     }
 
-    /* Touch devices: the game fills the whole screen. Portrait stacks status, game, controls (taking the free height) and
-       buttons; landscape gives the game everything under a one-line header and floats the controls over its lower corners. */
+    /* Touch devices: the game (with its HUD over it) fills the whole screen. Portrait stacks the game, controls (taking the
+       free height) and buttons; landscape gives the game everything under a row of buttons and floats the controls over its
+       lower corners. */
     :host:has(.screen.touch) { padding: 0; }
     .screen.touch { height: 100dvh; width: 100%; box-sizing: border-box; gap: .4rem; overflow: hidden; align-content: stretch;
                     padding: max(.4rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-right)) max(.4rem, env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left)); }
     .screen.touch > * { width: 100%; min-width: 0; }
-    .screen.touch .hud { grid-area: hud; display: flex; flex-wrap: nowrap; align-items: start; padding: .25rem .6rem; gap: .1rem .9rem; border-radius: 10px; overflow: hidden; }
-    .screen.touch .hud li { position: relative; flex: 0 0 auto; }
-    .screen.touch .hud .lvl, .screen.touch .hud li:nth-child(5) { flex: 0 1 auto; }
-    .screen.touch .hud b { font-size: 1rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .screen.touch .hud .label { font-size: .62rem; }
-    /* the small print stays for screen readers, just not on screen */
-    .screen.touch .hud .sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    @media (orientation: landscape) and (max-width: 760px) { .screen.touch .hud .lvl, .screen.touch .hud li:nth-child(5) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
     .screen.touch .stage { grid-area: stage; }
     .screen.touch .controls { grid-area: controls; position: relative; inset: auto; margin: 0; padding: 0 .25rem .25rem; }
     .screen.touch .bar { grid-area: bar; flex-wrap: nowrap; gap: .4rem; }
     .screen.touch .bar .btn { min-width: 0; min-height: 2.5rem; padding: .25rem .5rem; font-size: .9rem; flex: 0 1 auto; white-space: nowrap; }
     .screen.touch .bar .spacer { flex: 1; }
     @media (orientation: portrait) {
-      .screen.touch { grid-template: "hud" auto "stage" auto "controls" minmax(0, 1fr) "bar" auto / minmax(0, 1fr); }
+      .screen.touch { grid-template: "stage" auto "controls" minmax(0, 1fr) "bar" auto / minmax(0, 1fr); }
       .screen.touch .stage { margin: 0; overflow: clip; }
       .screen.touch .controls { align-self: end; }
       .screen.touch .pad { --cell: min(60px, 15vw); }
@@ -113,7 +133,8 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
       .screen.touch .controls { gap: .5rem; }
     }
     @media (orientation: landscape) {
-      .screen.touch { grid-template: "hud bar" auto "stage stage" minmax(0, 1fr) / minmax(0, 1fr) auto; column-gap: .5rem; }
+      .screen.touch { grid-template: "bar" auto "stage" minmax(0, 1fr) / minmax(0, 1fr); }
+      .screen.touch .bar { justify-content: flex-end; }
       .screen.touch .stage { aspect-ratio: auto; height: 100%; min-height: 0; }
       .screen.touch .controls { grid-area: stage; align-self: end; z-index: 2; padding: 0 .75rem .5rem; }
       .screen.touch .pad { --cell: 52px; }
@@ -145,33 +166,40 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
       <h1 class="visually-hidden">Iggy’s Quest – game</h1>
 
       <div #screen class="screen" [class.touch]="touchUi()">
-      <ul class="hud" aria-label="Game status">
-        <li class="lvl"><span class="label">Level</span><b>{{ hud().level }}</b></li>
-        <li><span class="label">Score</span><b>{{ hud().score }}</b><span class="sub">@switch (hud().mode) { @case ('endless') { Endless: no boss, the pace creeps up } @case ('time') { Time attack: race to the boss } @case ('portal') { Portal Run: go through portals, beat the Collector } @default { of {{ hud().goal }} to reach the boss } }</span></li>
-        @if (hud().mode === 'time') { <li><span class="label">Time</span><b>{{ fmt(hud().time * 1000) }}</b><span class="sub">{{ hasGhost() ? 'Ghost of your best run' : 'No ghost yet' }}</span></li> }
-        <li><span class="label">Breadboards</span><b>{{ hud().breadboards }}</b><span class="sub">{{ hud().nextLifeIn }} to a free life · {{ hud().perfect ? 'All breadboards collected' : 'A breadboard was missed' }} · {{ hud().flawless ? 'Perfect run on' : 'Perfect run off' }}</span></li>
-        <li><span class="label">Lives</span><b>{{ hud().lives }}</b></li>
-        <li><span class="label">Suit</span><b>{{ hud().suit }}</b>
-          @if (hud().nextSuit) { <span class="sub">{{ hud().nextSuitNeed }} {{ hud().nextSuitNeed === 1 ? 'ring' : 'rings' }} to {{ hud().nextSuit }}</span> } @else if (hud().goldPlate !== null) { <span class="sub">{{ hud().goldPlate ? 'Gold plating whole: it takes one hit' : 'Gold plating dented: the next hit drops the suit' }}</span> }
-        </li>
-        @if (hud().boss; as boss) {
-          <li class="boss"><span class="label">Boss: {{ boss.name }}</span>
-            <meter [min]="0" [max]="boss.max" [value]="boss.hp" [attr.aria-label]="boss.name + ' health'" [attr.title]="boss.hp + ' of ' + boss.max"></meter>
-            <span class="sub">{{ boss.hp }} of {{ boss.max }} health@if (boss.note) { · <strong>{{ boss.note }}</strong> }</span>
-          </li>
-        }
-        @if (hud().powerUps.length) {
-          <li><span class="label">Power-ups</span>
-            <span class="pills">
-            @for (p of hud().powerUps; track p.id) {
-              <span class="pill">{{ p.label }} {{ p.detail }}</span>
-            }
-            </span>
-          </li>
-        }
-      </ul>
 
       <div class="stage" [class.touch-ui]="touchUi()">
+        <!-- the status, laid over the top of the game like a game's own HUD (HTML, so screen readers can read it) -->
+        <ul class="hud" aria-label="Game status">
+          <li class="lvl"><span class="visually-hidden">Level</span><b>{{ hud().level }}</b></li>
+          <li class="score"><span class="label">Score</span><b>{{ hud().score }}@if (hud().mode === 'story') {<small aria-hidden="true"> / {{ hud().goal }}</small>}</b><span class="sub">@switch (hud().mode) { @case ('endless') { Endless: no boss, the pace creeps up } @case ('time') { Time attack: race to the boss } @case ('portal') { Portal Run: find 5 green breadboards, then beat the Collector } @default { of {{ hud().goal }} to reach the boss } }</span></li>
+          @if (hud().mode === 'time') { <li class="time"><span class="label">Time</span><b>{{ fmt(hud().time * 1000) }}</b><span class="sub">{{ hasGhost() ? 'Ghost of your best run' : 'No ghost yet' }}</span></li> }
+          @if (hud().boss; as boss) {
+            <li class="boss"><span class="label">{{ boss.name }}</span>
+              <span class="bar" aria-hidden="true"><i [style.width.%]="100 * boss.hp / boss.max"></i></span>
+              <meter class="visually-hidden" [min]="0" [max]="boss.max" [value]="boss.hp" [attr.aria-label]="boss.name + ' health'"></meter>
+              <span class="sub">{{ boss.hp }} of {{ boss.max }} health</span>
+              @if (boss.note) { <strong class="note">{{ boss.note }}</strong> }
+            </li>
+          }
+          <li class="bb icon"><svg viewBox="0 0 20 14" aria-hidden="true"><rect x=".75" y=".75" width="18.5" height="12.5" rx="1.5" fill="#f3efe3" stroke="#000" stroke-width="1.5"/><rect x="3" y="3" width="14" height="1.2" fill="#e34b4b"/><rect x="3" y="5" width="14" height="1.2" fill="#3b6fe0"/><circle cx="14" cy="9.5" r="1.4" fill="#ff5d5d"/><path d="M5 10V7.5h5" stroke="#2fbf71" stroke-width="1.2" fill="none"/></svg>
+            <span class="visually-hidden">Breadboards</span><b>{{ hud().breadboards }}</b><span class="sub">{{ hud().nextLifeIn }} to a free life · {{ hud().perfect ? 'All breadboards collected' : 'A breadboard was missed' }} · {{ hud().flawless ? 'Perfect run on' : 'Perfect run off' }}</span></li>
+          <li class="secrets icon"><svg viewBox="0 0 20 14" aria-hidden="true"><rect x=".75" y=".75" width="18.5" height="12.5" rx="1.5" fill="#b88cff" stroke="#000" stroke-width="1.5"/><rect x="3" y="3" width="14" height="1.2" fill="#eadcff"/><path d="M15 5.5 15.9 8 18 9l-2.1 1-.9 2.5-.9-2.5L12 9l2.1-1Z" fill="#fff"/></svg>
+            <span class="visually-hidden">Secret breadboards</span><b>{{ hud().secrets }}<small aria-hidden="true">/{{ hud().secretsFor }}</small></b><span class="sub">{{ hud().secrets }} of {{ hud().secretsFor }} towards a suit upgrade. They're the violet ones, in secret places.</span></li>
+          @if (hud().greens !== null) {
+            <li class="greens icon"><svg viewBox="0 0 20 14" aria-hidden="true"><rect x=".75" y=".75" width="18.5" height="12.5" rx="1.5" fill="#3cff5a" stroke="#000" stroke-width="1.5"/><rect x="3" y="3" width="14" height="1.2" fill="#d8ffd8"/><rect x="3" y="5.5" width="14" height="1.2" fill="#12a032"/><circle cx="15" cy="10" r="1.3" fill="#fff"/></svg>
+              <span class="visually-hidden">Green breadboards</span><b>{{ hud().greens }}<small aria-hidden="true">/5</small></b><span class="sub">{{ hud().greens }} of 5: five open the way to the Collector</span></li>
+          }
+          <li class="lives icon"><svg viewBox="0 0 20 18" aria-hidden="true"><path d="M10 17 2.4 9.6A4.6 4.6 0 0 1 10 3.3a4.6 4.6 0 0 1 7.6 6.3Z" fill="#ff4d6a" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/><path d="M5 6.5a2 2 0 0 1 2-1.6" stroke="#ffd0d8" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg>
+            <span class="visually-hidden">Lives</span><b>{{ hud().lives }}</b></li>
+          <li class="suit"><span class="label">Suit</span><b>{{ hud().suit }}</b>
+            @if (hud().nextSuit) { <span class="sub">{{ hud().nextSuitNeed }} more secret {{ hud().nextSuitNeed === 1 ? 'breadboard' : 'breadboards' }} to {{ hud().nextSuit }}</span> } @else if (hud().goldPlate !== null) { <span class="sub">{{ hud().goldPlate ? 'Gold plating whole: it takes one hit' : 'Gold plating dented: the next hit drops the suit' }}</span> }
+          </li>
+          @if (hud().powerUps.length) {
+            <li class="pups"><span class="visually-hidden">Power-ups</span>
+              @for (p of hud().powerUps; track p.id) { <span class="pill">{{ p.label }} <em>{{ p.detail }}</em></span> }
+            </li>
+          }
+        </ul>
         <div #game id="game" tabindex="0" role="application" aria-label="Iggy’s Quest game canvas. Visual game; see the How to play section below the game." aria-describedby="help-intro"></div>
         @if (overlay() !== 'none') {
           <div class="overlay">
@@ -271,9 +299,10 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
           <div>
             <h3>Collect</h3>
             <ul>
-              <li><strong>Breadboards</strong>: every 100 earns a free life. <strong>Rings</strong> upgrade Iggy's suit, and the higher suits learn tricks: <strong>Steel Sentinel</strong> dashes (Shoot when you have no gun), <strong>Night Guardian</strong> ground-pounds (Duck in mid-air) and <strong>Gold Circuit</strong> flies (after your double jump, keep holding Jump to rise on jets for about three seconds, then glide; landing refuels). A hit or a fall drops Iggy back one suit instead of costing a life, but he keeps any rings he had beyond that suit, so a few more win it back. The Gold Circuit's plating takes one hit before it drops. In story mode Iggy keeps the suit he finishes a level in when he starts the next one.</li>
-              <li><strong>Golden breadboard:</strong> each level hides one high above a gap. It is worth 500 points and needs a double jump.</li>
-              <li><strong>Golden rings:</strong> jump through them for bonus points. Rings passed in quick succession build a chain worth more each time, up to 100 points a ring.</li>
+              <li><strong>Breadboards</strong>: every 100 earns a free life. Every 10 <strong>secret breadboards</strong> (the violet ones) upgrade Iggy's suit, and the higher suits learn tricks: <strong>Steel Sentinel</strong> dashes (Shoot when you have no gun), <strong>Night Guardian</strong> ground-pounds (Duck in mid-air) and <strong>Gold Circuit</strong> flies (after your double jump, keep holding Jump to rise on jets for about three seconds, then glide; landing refuels). A hit or a fall drops Iggy back one suit instead of costing a life, and secret breadboards win it back. The Gold Circuit's plating takes one hit before it drops. In story mode Iggy keeps the suit he finishes a level in when he starts the next one.</li>
+              <li><strong>Golden breadboard:</strong> each level hides one high above a gap until you find it. It is worth 500 points and needs a double jump.</li>
+              <li><strong>Golden rings:</strong> jump through them for points and oil: each ring adds a second of oil, and from the third ring of a quick chain, two. Rings passed in quick succession build a chain worth more each time, up to 100 points a ring.</li>
+              <li><strong>Secret breadboards:</strong> the violet ones, found on hidden staircases, in tunnels and on high roads. Every {{ hud().secretsFor }} you collect upgrades Iggy's suit a level (in the best suit, they mend its plating instead).</li>
               <li><strong>Glowing power-ups:</strong> spring legs, magnet, shield, overclock, the golden star, guns and the oil can. Oil keeps Iggy's joints smooth for 15 seconds a can, and cans add up with no limit: a little faster, no stumbling and no rattling, and he can sprint by keeping a direction held.</li>
               <li><strong>Golden star:</strong> Iggy is invincible for 8 seconds. Pylons, walls and enemies are smashed when you touch them, but falling into a gap still costs a life.</li>
               <li><strong>Guns</strong> have a limited number of shots, with no time limit, so you can save them. Grab another gun while you still have shots to upgrade it: blaster, twin blaster, spread gun, then rocket launcher.</li>
@@ -381,7 +410,7 @@ export class PlayPage implements OnDestroy {
     game.registry.set('seed', this.seed());
     game.registry.set('mode', this.gameMode());
     game.registry.set('ghost', this.loadGhost());
-    game.registry.set('startRings', this.startRings());
+    game.registry.set('startSuit', this.startSuit());
     game.registry.set('portalRun', this.portalRun());
   }
   /** a new Portal Run for this seed (null in the other modes) */
@@ -389,8 +418,8 @@ export class PlayPage implements OnDestroy {
     return this.gameMode() === 'portal' ? newPortalRun(this.runSeed(), portalPool((id) => this.progress.unlocked(id))) : null;
   }
   /** Story mode carries Iggy's suit from level to level; the daily challenge, endless and time attack start everyone fresh. */
-  private startRings() {
-    return this.gameMode() === 'story' && !this.isDaily() ? this.progress.startRings(levelById(this.level()).id) : 0;
+  private startSuit() {
+    return this.gameMode() === 'story' && !this.isDaily() ? this.progress.startSuit(levelById(this.level()).id) : 0;
   }
   protected readonly overlay = signal<Overlay>('none');
   /** the pause menu shows either its buttons or the options */
@@ -411,7 +440,7 @@ export class PlayPage implements OnDestroy {
     const next = i >= 0 ? LEVELS[i + 1] : undefined;
     return next && this.progress.unlocked(next.id) ? next : undefined; // (the secret level only once it's open)
   });
-  protected readonly hud = signal<HudState>({ level: '', goal: 5000, score: 0, breadboards: 0, lives: 3, nextLifeIn: 100, perfect: true, flawless: true, mode: 'story', time: 0, suit: 'Rusty Original', nextSuit: 'Patchwork', nextSuitNeed: 2, goldPlate: null, powerUps: [], boss: null });
+  protected readonly hud = signal<HudState>({ level: '', goal: 5000, score: 0, breadboards: 0, lives: 3, nextLifeIn: 100, perfect: true, flawless: true, mode: 'story', time: 0, suit: 'Rusty Original', nextSuit: 'Patchwork', nextSuitNeed: 2, goldPlate: null, powerUps: [], boss: null, secrets: 0, secretsFor: 10, greens: null });
   private readonly touch: TouchInput = { left: false, right: false, jump: false, fire: false, duck: false };
   /** show the on-screen controls on touch devices, or anywhere with ?controls=1 in the address */
   protected readonly touchUi = signal(false);
@@ -452,7 +481,7 @@ export class PlayPage implements OnDestroy {
     afterNextRender(async () => {
       // Load Phaser lazily so the menu pages stay small.
       const { createGame } = await import('../game/game-host');
-      this.game = createGame(this.host().nativeElement, this.settings.settings(), this.touch, levelById(this.level()).id, this.seed(), this.gameMode(), this.loadGhost(), this.startRings(), this.portalRun());
+      this.game = createGame(this.host().nativeElement, this.settings.settings(), this.touch, levelById(this.level()).id, this.seed(), this.gameMode(), this.loadGhost(), this.startSuit(), this.portalRun());
       if (isDevMode()) (window as unknown as { __game?: Phaser.Game }).__game = this.game; // dev-only handle for debugging
       this.game.events.on('hud', (s: HudState) => this.zone.run(() => this.hud.set(s)));
       this.game.events.once('hud', () => this.zone.run(() => this.maybeIntro()));
@@ -465,7 +494,7 @@ export class PlayPage implements OnDestroy {
       this.game.events.on('complete', (s: GameOverState) =>
         this.zone.run(() => {
           this.over.set(s);
-          if (s.mode === 'story' && !this.isDaily()) this.progress.keepSuit(s.level, s.rings);
+          if (s.mode === 'story' && !this.isDaily()) this.progress.keepSuit(s.level, s.suitIdx);
           if (s.mode === 'time') {
             const r = this.progress.record(s.level, this.settings.settings().playerName, s.time, true, false, this.board(s.level));
             this.rank.set(r);

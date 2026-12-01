@@ -25,9 +25,14 @@ export interface Progress {
   achievements: string[];
   /** top scores per level id, best first */
   scores: Record<string, ScoreEntry[]>;
-  /** story mode: the most rings Iggy has finished each level with, so his suit carries on into the next level */
+  /** story mode, from older saves: the most rings Iggy finished each level with (when rings decided his suit) */
   suits: Record<string, number>;
+  /** story mode: the best suit (0 to 4) Iggy has finished each level in, so it carries on into the next level */
+  suitLevels: Record<string, number>;
 }
+
+/** the ring counts that used to put Iggy in each suit: turns an older save's rings into a suit */
+const OLD_SUIT_RINGS = [0, 2, 5, 9, 14];
 
 const KEY = 'iggys-quest.progress';
 export const MAX_SCORES = 5;
@@ -35,9 +40,9 @@ export const MAX_SCORES = 5;
 function load(): Progress {
   try {
     const p = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { completed: Array.isArray(p.completed) ? p.completed : [], perfect: Array.isArray(p.perfect) ? p.perfect : [], flawless: Array.isArray(p.flawless) ? p.flawless : [], secrets: Array.isArray(p.secrets) ? p.secrets : [], achievements: Array.isArray(p.achievements) ? p.achievements : [], scores: p.scores && typeof p.scores === 'object' ? p.scores : {}, suits: p.suits && typeof p.suits === 'object' ? p.suits : {} };
+    return { completed: Array.isArray(p.completed) ? p.completed : [], perfect: Array.isArray(p.perfect) ? p.perfect : [], flawless: Array.isArray(p.flawless) ? p.flawless : [], secrets: Array.isArray(p.secrets) ? p.secrets : [], achievements: Array.isArray(p.achievements) ? p.achievements : [], scores: p.scores && typeof p.scores === 'object' ? p.scores : {}, suits: p.suits && typeof p.suits === 'object' ? p.suits : {}, suitLevels: p.suitLevels && typeof p.suitLevels === 'object' ? p.suitLevels : {} };
   } catch {
-    return { completed: [], perfect: [], flawless: [], secrets: [], achievements: [], scores: {}, suits: {} };
+    return { completed: [], perfect: [], flawless: [], secrets: [], achievements: [], scores: {}, suits: {}, suitLevels: {} };
   }
 }
 
@@ -71,17 +76,23 @@ export class ProgressService {
     return LEVELS.length - 1;
   }
 
-  /** Story mode: the rings Iggy starts a level with, the most he has finished the level before it with (none for level 1). */
-  startRings(levelId: string): number {
+  /** Story mode: the suit (0 to 4) Iggy starts a level in, the best he has finished the level before it in (none for level 1). */
+  startSuit(levelId: string): number {
     const i = LEVELS.findIndex((l) => l.id === levelId);
     const prev = i > 0 ? LEVELS[i - 1].id : null;
-    const n = prev ? this.progress().suits[prev] : 0;
-    return typeof n === 'number' && n > 0 ? Math.floor(n) : 0;
+    if (!prev) return 0;
+    const n = this.progress().suitLevels[prev] ?? this.oldSuit(this.progress().suits[prev]);
+    return typeof n === 'number' && n > 0 ? Math.min(OLD_SUIT_RINGS.length - 1, Math.floor(n)) : 0;
+  }
+  /** an older save's ring count, as the suit it used to mean */
+  private oldSuit(rings: number | undefined) {
+    return typeof rings === 'number' ? OLD_SUIT_RINGS.filter((need) => rings >= need).length - 1 : 0;
   }
 
-  /** Story mode: remember the rings he finished a level with (keeping his best), for the start of the next level. */
-  keepSuit(levelId: string, rings: number) {
-    if (rings > (this.progress().suits[levelId] ?? 0)) this.progress.update((p) => ({ ...p, suits: { ...p.suits, [levelId]: rings } }));
+  /** Story mode: remember the suit he finished a level in (keeping his best), for the start of the next level. */
+  keepSuit(levelId: string, suit: number) {
+    const best = this.progress().suitLevels[levelId] ?? this.oldSuit(this.progress().suits[levelId]);
+    if (suit > best) this.progress.update((p) => ({ ...p, suitLevels: { ...p.suitLevels, [levelId]: suit } }));
   }
 
   cleared(levelId: string): boolean {
@@ -167,6 +178,6 @@ export class ProgressService {
   }
 
   reset() {
-    this.progress.set({ completed: [], perfect: [], flawless: [], secrets: [], achievements: [], scores: {}, suits: {} });
+    this.progress.set({ completed: [], perfect: [], flawless: [], secrets: [], achievements: [], scores: {}, suits: {}, suitLevels: {} });
   }
 }

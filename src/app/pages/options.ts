@@ -69,6 +69,8 @@ import { ACTIONS, Action, RESERVED_KEYS, SettingsService, keyLabel, keySpoken } 
         <p class="hint" style="margin:0">Applies to skeletons, crawlers, flying enemies, bosses and their shots.</p>
       </fieldset>
       <label><input type="checkbox" [checked]="s().longGrace" (change)="svc.update({ longGrace: $any($event.target).checked })" /> Stay protected for longer after a hit</label>
+      <label><input type="checkbox" [checked]="s().autoSprint" (change)="svc.update({ autoSprint: $any($event.target).checked })" aria-describedby="sprint-hint" /> Auto-sprint</label>
+      <p class="hint" id="sprint-hint" style="margin:0">With oil, keeping a direction held makes Iggy sprint. Turn this off to keep him at his usual speed: oil still smooths his joints.</p>
     </fieldset>
 
     <fieldset>

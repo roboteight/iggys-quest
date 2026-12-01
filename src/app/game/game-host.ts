@@ -9,7 +9,7 @@ import { Settings } from '../settings.service';
  *  'announce' (string) – for the screen-reader live region
  *  'gameover' (GameOverState)
  */
-export function createGame(parent: HTMLElement, settings: Settings, touch: TouchInput, levelId: string, seed: number | null = null, mode = 'story', ghost: number[] | null = null, startRings = 0, portalRun: unknown = null): Phaser.Game {
+export function createGame(parent: HTMLElement, settings: Settings, touch: TouchInput, levelId: string, seed: number | null = null, mode = 'story', ghost: number[] | null = null, startSuit = 0, portalRun: unknown = null): Phaser.Game {
   return new Phaser.Game({
     type: Phaser.AUTO,
     parent,
@@ -29,7 +29,7 @@ export function createGame(parent: HTMLElement, settings: Settings, touch: Touch
         g.registry.set('seed', seed);
         g.registry.set('mode', mode);
         g.registry.set('ghost', ghost);
-        g.registry.set('startRings', startRings); // story mode: the suit he finished the last level in
+        g.registry.set('startSuit', startSuit); // story mode: the suit he finished the last level in
         g.registry.set('portalRun', portalRun); // the Portal Run, carried from world to world (null in the other modes)
         g.registry.set('music', { on: settings.musicOn, volume: settings.musicVolume });
       },

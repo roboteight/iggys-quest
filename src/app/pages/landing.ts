@@ -291,7 +291,7 @@ const DOT_GAP = 26;
           <div>
             <p class="kicker" data-reveal>Chapter 03 · The suits</p>
             <h2 id="suits-h" data-reveal>Bolt on<br>something better</h2>
-            <p class="lede sub muted" data-reveal>Jump through rings to earn a new suit. Each one takes a hit for him, and keeps every trick of the suits before it.</p>
+            <p class="lede sub muted" data-reveal>Find secret breadboards to earn a new suit: every ten in hidden places bolts on the next one. Each one takes a hit for him, and keeps every trick of the suits before it.</p>
             <ol class="suit-list">
               @for (s of suits; track s.name; let i = $index) {
                 <li class="suit" [attr.data-suit]="i">

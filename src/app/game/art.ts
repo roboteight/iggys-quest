@@ -234,6 +234,19 @@ export function makeSmallTextures(scene: Phaser.Scene) {
   g.generateTexture('breadboard', bw, bh);
   g.destroy();
 
+  // SECRET BREADBOARD: the ones in secret places (hidden staircases, tunnels, the high road), violet with a sparkle, so they
+  // never look like the golden breadboard. Ten of them upgrade Iggy's suit
+  g = gfx(scene);
+  g.fillStyle(0x000000, 1).fillRoundedRect(0, 0, bw, bh, 3);
+  g.fillStyle(0xb88cff, 1).fillRoundedRect(1.5, 1.5, bw - 3, bh - 3, 2);
+  g.fillStyle(0xeadcff, 1).fillRect(4, 4, bw - 8, 2);
+  g.fillStyle(0x6a3fc0, 1).fillRect(4, 7, bw - 8, 2).fillRect(4, 12, bw - 8, 2);
+  for (let x = 6; x < bw - 5; x += 4) g.fillStyle(0x2a1450, 1).fillRect(x, 16, 1.6, 1.6).fillRect(x, 20, 1.6, 1.6);
+  // a four-point sparkle in the corner
+  g.fillStyle(0xffffff, 1).fillTriangle(31, 13, 33, 18, 35, 13).fillTriangle(31, 23, 33, 18, 35, 23).fillTriangle(28, 18, 33, 16, 33, 20).fillTriangle(38, 18, 33, 16, 33, 20);
+  g.generateTexture('secret-board', bw, bh);
+  g.destroy();
+
   // GOLDEN BREADBOARD: the secret collectible, bigger and gold with a halo so it reads on any background
   g = gfx(scene);
   const gw = 52, gh = 38;
@@ -245,6 +258,34 @@ export function makeSmallTextures(scene: Phaser.Scene) {
   for (let x = 12; x < 42; x += 4) g.fillStyle(0x6b4a00, 1).fillRect(x, 16, 1.6, 1.6).fillRect(x, 24, 1.6, 1.6);
   g.fillStyle(0xffffff, 1).fillCircle(42, 11, 2.4);
   g.generateTexture('secret', gw, gh);
+  g.destroy();
+
+  // GREEN BREADBOARD: the Portal Run's find, one hidden in each new world (five open the way to the Collector), bright green
+  // with a halo, the same size as the golden one
+  g = gfx(scene);
+  for (let r = 19; r > 8; r--) g.fillStyle(0x6dff7a, 0.07).fillCircle(gw / 2, gh / 2, r + 7);
+  g.fillStyle(0x000000, 1).fillRoundedRect(6, 6, 40, 26, 3);
+  g.fillStyle(0x3cff5a, 1).fillRoundedRect(7.5, 7.5, 37, 23, 2);
+  g.fillStyle(0xd8ffd8, 1).fillRect(10, 10, 32, 2);
+  g.fillStyle(0x12a032, 1).fillRect(10, 13, 32, 2).fillRect(10, 20, 32, 2);
+  for (let x = 12; x < 42; x += 4) g.fillStyle(0x064a14, 1).fillRect(x, 16, 1.6, 1.6).fillRect(x, 24, 1.6, 1.6);
+  g.fillStyle(0xffffff, 1).fillCircle(42, 11, 2.4);
+  g.generateTexture('green-board', gw, gh);
+  g.destroy();
+
+  // PUZZLE PIECE: on a portal's sign, the world it leads to still hides a green breadboard (a piece of the way to the
+  // Collector). The same green, outlined in black so it reads on any sky
+  g = gfx(scene);
+  const piece = (grow: number, color: number) => {
+    g.fillStyle(color, 1);
+    g.fillRoundedRect(3 - grow, 8 - grow, 18 + grow * 2, 18 + grow * 2, 3);
+    g.fillCircle(12, 6, 4.5 + grow); // the knob on top
+    g.fillCircle(23, 17, 4.5 + grow); // and on the right
+  };
+  piece(2, 0x000000);
+  piece(0, 0x3cff5a);
+  g.fillStyle(0xd8ffd8, 1).fillRect(6, 11, 6, 2); // a glint
+  g.generateTexture('puzzle', 30, 30);
   g.destroy();
 
   // spark pylon hazard (frayed power cable on a post)

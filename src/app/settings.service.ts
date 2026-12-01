@@ -55,6 +55,8 @@ export interface Settings {
   enemySpeed: number;
   /** assist: stay protected for longer after a hit */
   longGrace: boolean;
+  /** with oil in his joints, keeping a direction held makes Iggy sprint (off: oil still smooths his joints, without the burst of speed) */
+  autoSprint: boolean;
   /** art test: draw Iggy with the new Spine rig of the concept art (moves it doesn't have yet use the old drawing) */
   spineIggy: boolean;
 }
@@ -75,6 +77,7 @@ function load(): Settings {
     startLives: 3,
     enemySpeed: 100,
     longGrace: false,
+    autoSprint: true,
     spineIggy: true,
   };
   try {

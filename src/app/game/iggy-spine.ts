@@ -9,6 +9,8 @@ import type { SpineGameObject } from '@esotericsoftware/spine-phaser-v4';
  */
 /** file names by suit index (SUITS in art.ts): Rusty Original, Patchwork, Steel Sentinel, Night Guardian, Gold Circuit */
 const SUIT_FILES = ['iggy', 'iggy-patchwork', 'iggy-steel', 'iggy-night', 'iggy-gold'];
+/** the glass dome of each suit's helmet, in its head bone's units (sheet pixels): its middle and radius, for the glow inside it */
+const DOMES: [x: number, y: number, r: number][] = [[0, 82, 84], [6, 82, 84], [4, 90, 84], [4, 90, 84], [14, 92, 78]];
 const key = (file: string) => `spine-${file}`;
 /** gun pictures by gun level (from Iggy's arsenal sheet) */
 const GUNS = ['', 'gun-blaster', 'gun-twin', 'gun-spread', 'gun-rocket'];
@@ -61,6 +63,9 @@ export interface IggyState {
   /** holding the fire button to charge a shot: 0 not charging, rising to 1 at full charge (he keeps aiming, braced, and the
    *  gun arm trembles harder as it builds) */
   charge?: number;
+  /** a soft light inside his glass helmet, the colour of the world around him (0xRRGGBB), and how strong (0 to 1) */
+  glass?: number;
+  glassGlow?: number;
   /** let him fidget (check his watch, jumping jacks, a stretch with squats, tap his foot, pose with his gun) when he's left standing; off with reduced motion */
   fidget?: boolean;
   /** his loose, springy body (lean, head lag, arm swing, breathing); off with reduced motion */
@@ -118,7 +123,7 @@ export class IggySpine {
   private charging = 0;
   /** how far he tilts forward at the top of a jump (degrees, 0 on the ground) */
   private apex = 0;
-  private constructor(private readonly suits: (SpineGameObject | undefined)[]) {
+  private constructor(private readonly suits: (SpineGameObject | undefined)[], private readonly glow?: Phaser.GameObjects.Graphics) {
     for (const s of suits) {
       if (!s) continue;
       const legs = ['thighL', 'shinL', 'thighR', 'shinR'].map((n) => s.skeleton.findBone(n));
@@ -170,7 +175,8 @@ export class IggySpine {
         return undefined;
       }
     });
-    return suits.some(Boolean) ? new IggySpine(suits) : undefined;
+    // the light in his helmet: drawn just over him, added to what's there, so the glass seems lit from inside
+    return suits.some(Boolean) ? new IggySpine(suits, scene.add.graphics().setDepth(depth + 0.05).setBlendMode(Phaser.BlendModes.ADD)) : undefined;
   }
 
   /** Whether there is a skeleton for this suit. */
@@ -180,6 +186,7 @@ export class IggySpine {
 
   hide() {
     for (const s of this.suits) s?.setVisible(false);
+    this.glow?.clear();
     this.shown = -1;
   }
 
@@ -304,5 +311,24 @@ export class IggySpine {
     s.setRotation(rot + (p.scramble ? Math.sin(performance.now() / 45) * 0.07 : 0));
     s.setScale(p.scaleX * SCALE, p.scaleY * SCALE);
     s.setAlpha(p.alpha);
+    this.lightHelmet(s, p);
+  }
+
+  /** The glow in his helmet: a soft pool of the world's colour, brightest in the middle of the glass, fading to its rim. */
+  private lightHelmet(s: SpineGameObject, p: IggyState) {
+    const g = this.glow;
+    if (!g) return;
+    g.clear();
+    const head = s.skeleton.findBone('head');
+    if (p.glass === undefined || !p.glassGlow || !head) return;
+    const [dx, dy, r] = DOMES[p.suit] ?? DOMES[0];
+    const mid = { x: dx, y: dy }, edge = { x: dx + r, y: dy };
+    head.appliedPose.localToWorld(mid as never);
+    head.appliedPose.localToWorld(edge as never);
+    s.skeletonToGame(mid);
+    s.skeletonToGame(edge);
+    const rad = Math.hypot(edge.x - mid.x, edge.y - mid.y);
+    const a = p.glassGlow * p.alpha;
+    for (let i = 0; i < 6; i++) g.fillStyle(p.glass, a * 0.09).fillCircle(mid.x, mid.y, rad * (1 - i * 0.14));
   }
 }
