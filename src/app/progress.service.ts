@@ -72,6 +72,11 @@ export class ProgressService {
   goldenFound(): number {
     return LEVELS.filter((l) => l.id !== SECRET_LEVEL && this.secretFound(l.id)).length;
   }
+  /** every level before the secret one has been beaten */
+  mainLevelsDone(): boolean {
+    const done = this.progress().completed;
+    return LEVELS.every((l) => l.id === SECRET_LEVEL || done.includes(l.id));
+  }
   goldenNeeded(): number {
     return LEVELS.length - 1;
   }

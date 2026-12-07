@@ -6,7 +6,8 @@ import { dailyBoard, dailySeed, hash } from '../daily';
 import { fmtTime } from '../format';
 import { Achievement } from '../achievements';
 import { OptionsPanel } from './options';
-import { ProgressService } from '../progress.service';
+import { AnalyticsService } from '../analytics.service';
+import { ProgressService, SECRET_LEVEL } from '../progress.service';
 import { UpdateService } from '../update.service';
 import type { GameOverState, HudState, TouchInput } from '../game/play.scene';
 import { LEVELS, levelById } from '../game/levels';
@@ -352,8 +353,25 @@ export class PlayPage implements OnDestroy {
   /** a short pop-up for a new achievement (it is also read out through the live region) */
   protected readonly toast = signal('');
   private toastTimer = 0;
+  /** GA4 user properties for this player's progress, so reports can count everyone who has beaten every level or opened the secret one */
+  private trackPlayer() {
+    this.analytics.setUser({
+      levels_beaten: LEVELS.filter((l) => this.progress.cleared(l.id)).length,
+      all_levels_complete: this.progress.mainLevelsDone() ? 'yes' : 'no',
+      secret_level_unlocked: this.progress.unlocked(SECRET_LEVEL) ? 'yes' : 'no',
+    });
+  }
+  /** GA4's level_end event, with how the run went */
+  private trackEnd(s: GameOverState, success: boolean) {
+    this.analytics.event('level_end', {
+      level_name: s.level, mode: s.mode, daily: this.isDaily(), success, score: s.score, time_sec: Math.round(s.time / 1000), distance: s.distance,
+      breadboards: s.breadboards, suit: s.suit, perfect: s.perfect, flawless: s.flawless,
+      ...(s.portals !== undefined ? { portals: s.portals, collectors: s.collectors ?? 0 } : {}),
+    });
+  }
   private award(list: Achievement[]) {
     if (list.length === 0) return;
+    for (const a of list) this.analytics.event('unlock_achievement', { achievement_id: a.id });
     const text = 'Achievement unlocked: ' + list.map((a) => `${a.name}, ${a.how}`).join(' ');
     this.announcement.set(text);
     this.toast.set(list.map((a) => a.name).join(', '));
@@ -433,6 +451,7 @@ export class PlayPage implements OnDestroy {
   /** place on the level's high-score table for the run that just ended (null = not in the top five) */
   protected readonly rank = signal<number | null>(null);
   protected readonly progress = inject(ProgressService);
+  private readonly analytics = inject(AnalyticsService);
   protected readonly updates = inject(UpdateService);
   protected readonly nextLevel = computed(() => {
     const o = this.over();
@@ -489,11 +508,23 @@ export class PlayPage implements OnDestroy {
       // the golden breadboards found so far, so the game can say "4 of 13" when Iggy picks one up
       const shareSecrets = () => this.game?.registry.set('secrets', LEVELS.filter((l) => this.progress.secretFound(l.id)).map((l) => l.id));
       shareSecrets();
-      this.game.events.on('secret', (id: string) => this.zone.run(() => { this.progress.findSecret(id); shareSecrets(); this.award(this.progress.milestones()); }));
+      this.trackPlayer(); // (players who got this far before the events existed are counted too)
+      this.game.events.on('secret', (id: string) => this.zone.run(() => {
+        const wasOpen = this.progress.unlocked(SECRET_LEVEL);
+        this.progress.findSecret(id);
+        shareSecrets();
+        if (!wasOpen && this.progress.unlocked(SECRET_LEVEL)) this.analytics.event('secret_level_unlocked', { golden_breadboards: this.progress.goldenNeeded() });
+        this.trackPlayer();
+        this.award(this.progress.milestones());
+      }));
+      // game events for Google Analytics (sent only if the player allowed it), tagged with whether this is the daily challenge
+      this.game.events.on('track', (name: string, params: Record<string, string | number | boolean>) => this.analytics.event(name, { ...params, daily: this.isDaily() }));
       this.game.events.on('achieve', (id: string) => this.zone.run(() => this.award(this.progress.award(id))));
       this.game.events.on('complete', (s: GameOverState) =>
         this.zone.run(() => {
           this.over.set(s);
+          this.trackEnd(s, true);
+          const wasDone = this.progress.mainLevelsDone();
           if (s.mode === 'story' && !this.isDaily()) this.progress.keepSuit(s.level, s.suitIdx);
           if (s.mode === 'time') {
             const r = this.progress.record(s.level, this.settings.settings().playerName, s.time, true, false, this.board(s.level));
@@ -502,6 +533,8 @@ export class PlayPage implements OnDestroy {
               try { localStorage.setItem(this.ghostKey(s.level), JSON.stringify(s.trace)); } catch { /* the ghost is a nicety */ }
             }
           } else this.rank.set(this.progress.record(s.level, this.settings.settings().playerName, s.score, true, s.perfect, this.board(s.level), s.flawless));
+          if (!wasDone && this.progress.mainLevelsDone()) this.analytics.event('all_levels_complete', { last_level: s.level });
+          this.trackPlayer();
           const earned = [...this.progress.milestones()];
           if (s.untouched) earned.push(...this.progress.award('untouched'));
           if (s.mode === 'time') earned.push(...this.progress.award('time'));
@@ -513,6 +546,7 @@ export class PlayPage implements OnDestroy {
       this.game.events.on('gameover', (s: GameOverState) =>
         this.zone.run(() => {
           this.over.set(s);
+          this.trackEnd(s, false);
           if (s.mode === 'endless' && s.distance >= 2000) this.award(this.progress.award('marathon'));
           this.rank.set(s.mode === 'time' ? null : this.progress.record(s.level, this.settings.settings().playerName, s.score, false, false, this.board(s.level)));
           this.show('gameover');

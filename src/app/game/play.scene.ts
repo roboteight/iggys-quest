@@ -844,6 +844,7 @@ export class PlayScene extends Phaser.Scene {
     this.lean = 0;
     this.lastHud = '';
     this.setUpPortalRun();
+    if (!this.portalRun || this.portalRun.hop === 0) this.track('level_start', { suit: SUITS[this.suitIdx].name }); // (a portal hop isn't a new start)
     this.nextLightning = 10 + Math.random() * 10;
 
     this.buildBackdrop();
@@ -1563,6 +1564,7 @@ export class PlayScene extends Phaser.Scene {
 
   private defeatBoss(b: BossState) {
     b.state = 'dead';
+    this.track('boss_defeated', { boss: b.def.name, ...(this.portalRun ? { collector_stage: this.collector } : {}) });
     this.jetGlow?.destroy(); // (the Collector's jets go out)
     this.jetGlow = undefined;
     this.bossFx?.clear();
@@ -4575,6 +4577,7 @@ export class PlayScene extends Phaser.Scene {
   private secretUpgrade() {
     this.secretBB -= SECRETS_FOR_SUIT;
     const next = this.suitIdx + 1;
+    this.track('suit_upgrade', { suit: SUITS[Math.min(next, SUITS.length - 1)].name, max: next >= SUITS.length });
     if (next < SUITS.length) {
       if (next === SUITS.length - 1) this.game.events.emit('achieve', 'gold-suit');
       this.wearSuit(next, `${SECRETS_FOR_SUIT} secret breadboards! Suit upgraded`);
@@ -4635,6 +4638,7 @@ export class PlayScene extends Phaser.Scene {
     }
     this.burst(it.sprite.x, it.sprite.y, [0xffd23a, 0xfff3b0, 0xffffff], 34, 260);
     this.game.events.emit('secret', this.level.id);
+    this.track('golden_breadboard');
     this.emitHud(true);
   }
 
@@ -5121,6 +5125,7 @@ export class PlayScene extends Phaser.Scene {
     it.taken = true;
     const run = this.portalRun!;
     run.greens++;
+    this.track('green_breadboard', { count: run.greens, portals: run.hop });
     this.bonus += 250;
     this.sfx.secret();
     this.debris(it.sprite.x, it.sprite.y, 'spark', this.reduced ? 4 : 14, 1.1);
@@ -5190,6 +5195,7 @@ export class PlayScene extends Phaser.Scene {
     this.body.setAllowGravity(false);
     this.sfx.secret();
     this.announce(`Through the portal to ${levelById(p.dest).name}!`);
+    this.track('portal_enter', { to: p.dest, to_boss: !!p.boss, portals: run.hop + 1 });
     const carry: Carry = { score: this.score(), breadboards: this.breadboards, secrets: this.secretBB, lives: this.lives, rings: this.rings, suit: this.suitIdx, goldPlate: this.goldPlate, gunLevel: this.gunLevel, gunRate: this.gunRate, power: { ...this.power }, dist: this.runDist + Math.floor(Math.max(0, this.maxX) / 10), unstoppable: this.unstoppable, invuln: this.invuln };
     this.registry.set('portalRun', { ...run, hop: run.hop + 1, carry, boss: !!p.boss } satisfies PortalRun);
     this.registry.set('level', p.dest);
@@ -5198,6 +5204,11 @@ export class PlayScene extends Phaser.Scene {
     if (!this.reduced) this.tweens.add({ targets: this.player, x: p.x, y: p.top - 50, scale: 0.1, angle: 540, duration: 520, ease: 'Quad.easeIn' });
     this.cameras.main.fadeOut(this.reduced ? 300 : 600, 255, 255, 255);
     this.time.delayedCall(this.reduced ? 320 : 640, () => this.scene.restart());
+  }
+
+  /** A game event for Google Analytics (the Angular page sends it on only if the player has allowed analytics). */
+  private track(name: string, params: Record<string, string | number | boolean> = {}) {
+    this.game.events.emit('track', name, { level_name: this.level.id, mode: this.mode, ...params });
   }
 
   private score() {

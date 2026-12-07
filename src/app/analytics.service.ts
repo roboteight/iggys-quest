@@ -25,7 +25,8 @@ function loadConsent(): Consent {
 /**
  * Google Analytics, only with the player's say-so. Nothing from Google loads until they accept,
  * the choice is remembered in this browser, and turning it off later removes the cookies.
- * Page views (including moves between app routes) are counted by GA4's own enhanced measurement.
+ * Page views (including moves between app routes) are counted by GA4's own enhanced measurement;
+ * the game sends its own events (levels started and finished, bosses beaten, Portal Run progress) through `event()`.
  */
 @Injectable({ providedIn: 'root' })
 export class AnalyticsService {
@@ -33,6 +34,8 @@ export class AnalyticsService {
   readonly available = !!GA_ID && !isDevMode() && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   readonly consent = signal<Consent>(loadConsent());
   private loaded = false;
+  /** who the player is in the game's terms (levels beaten, secret level open), so reports can group players by it */
+  private user: Record<string, string | number> = {};
 
   constructor() {
     if (this.available && this.consent() === 'granted') this.start();
@@ -44,6 +47,18 @@ export class AnalyticsService {
     if (!this.available) return;
     if (choice === 'granted') this.start();
     else this.stop();
+  }
+
+  /** Sends a game event (level_start, boss_defeated...). Does nothing unless the player has allowed analytics. */
+  event(name: string, params: Record<string, string | number | boolean> = {}) {
+    if (!this.loaded || this.consent() !== 'granted') return;
+    window.gtag?.('event', name, params);
+  }
+
+  /** Sets GA4 user properties. Kept until analytics starts, then sent with everything that follows. */
+  setUser(props: Record<string, string | number>) {
+    this.user = { ...this.user, ...props };
+    if (this.loaded && this.consent() === 'granted') window.gtag?.('set', 'user_properties', this.user);
   }
 
   private start() {
@@ -58,6 +73,7 @@ export class AnalyticsService {
     window.gtag = function () { window.dataLayer!.push(arguments); }; // eslint-disable-line prefer-rest-params
     window.gtag('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
     window.gtag('js', new Date());
+    if (Object.keys(this.user).length) window.gtag('set', 'user_properties', this.user);
     window.gtag('config', GA_ID, { allow_google_signals: false, allow_ad_personalization_signals: false });
     const s = document.createElement('script');
     s.async = true;
