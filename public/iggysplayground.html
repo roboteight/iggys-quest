@@ -1,0 +1,1138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Iggy in felt</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #e9dcc6; overflow: hidden; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/iggysplayground/three.module.min.js", "three/addons/": "/iggysplayground/addons/" } }
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { ParametricGeometry } from 'three/addons/geometries/ParametricGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const W = innerWidth, H = innerHeight;
+const hint = document.createElement('p'); hint.textContent = 'Drag to spin · scroll to zoom · arrow keys orbit · W walk · M stop-motion · space turntable'; hint.style.cssText = 'position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);margin:0;padding:.4rem .8rem;border-radius:999px;background:#2c2a2aee;color:#fff;font:14px system-ui;z-index:1'; document.body.appendChild(hint);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(W, H);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.92;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.35;
+scene.background = new THREE.Color(0xdccdb0); // (so the set has no black void behind him)
+
+// ---------- seeded noise, for lumps ----------
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const P = new Uint8Array(512); { const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) P[i] = p[i & 255]; }
+const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+const lerp = (a, b, t) => a + (b - a) * t;
+function grad(h, x, y, z) { const u = h < 8 ? x : y, v = h < 4 ? y : h === 12 || h === 14 ? x : z; return ((h & 1) ? -u : u) + ((h & 2) ? -v : v); }
+function noise(x, y, z) {
+  const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
+  x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
+  const u = fade(x), v = fade(y), w = fade(z);
+  const A = P[X] + Y, AA = P[A] + Z, AB = P[A + 1] + Z, B = P[X + 1] + Y, BA = P[B] + Z, BB = P[B + 1] + Z;
+  return lerp(lerp(lerp(grad(P[AA] & 15, x, y, z), grad(P[BA] & 15, x - 1, y, z), u), lerp(grad(P[AB] & 15, x, y - 1, z), grad(P[BB] & 15, x - 1, y - 1, z), u), v),
+    lerp(lerp(grad(P[AA + 1] & 15, x, y, z - 1), grad(P[BA + 1] & 15, x - 1, y, z - 1), u), lerp(grad(P[AB + 1] & 15, x, y - 1, z - 1), grad(P[BB + 1] & 15, x - 1, y - 1, z - 1), u), v), w);
+}
+
+/** push vertices in and out along their normals, like hand-pressed plasticine */
+function lumpy(geo, amp = 0.05, freq = 1.6) {
+  geo.deleteAttribute('uv');
+  geo = mergeVertices(geo, 1e-4);
+  geo.computeVertexNormals();
+  const pos = geo.attributes.position, nor = geo.attributes.normal, off = rnd() * 100;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const n = noise(x * freq + off, y * freq, z * freq) + 0.4 * noise(x * freq * 3.1, y * freq * 3.1 + off, z * freq * 3.1);
+    pos.setXYZ(i, x + nor.getX(i) * n * amp, y + nor.getY(i) * n * amp, z + nor.getZ(i) * n * amp);
+  }
+  geo.computeVertexNormals();
+  // planar uvs so the thumbprint texture lands somewhere sensible
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) { uv[i * 2] = pos.getX(i) * 0.35 + pos.getZ(i) * 0.25; uv[i * 2 + 1] = pos.getY(i) * 0.35; }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
+
+// ---------- thumbprints and tool marks ----------
+function printsTexture() { // (now felt: a mat of fine, short fibres going every which way)
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const g = c.getContext('2d');
+  g.fillStyle = '#808080'; g.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 2200; i++) { // soft mottling where the felt is thicker or thinner
+    const v = rnd() < 0.5 ? 100 : 160; g.fillStyle = `rgba(${v},${v},${v},0.06)`;
+    g.beginPath(); g.ellipse(rnd() * 1024, rnd() * 1024, 8 + rnd() * 30, 6 + rnd() * 22, rnd() * 3, 0, 7); g.fill();
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 45000; i++) { // fibres
+    const x = rnd() * 1024, y = rnd() * 1024, a = rnd() * Math.PI * 2, l = 8 + rnd() * 22, v = rnd() < 0.5 ? 40 + rnd() * 50 : 170 + rnd() * 70;
+    g.strokeStyle = `rgba(${v},${v},${v},${0.18 + rnd() * 0.22})`; g.lineWidth = 1.2 + rnd() * 1.6;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a + 0.6) * l * 0.5, y + Math.sin(a + 0.6) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1.1, 1.1);
+  return t;
+}
+const prints = printsTexture();
+
+/** felt: completely matte, with a soft fuzzy sheen where the surface turns away from you */
+const clay = (color, extra = {}) => {
+  const sheen = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35);
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: 1, bumpMap: prints, bumpScale: 3.2, sheen: 1, sheenRoughness: 0.35, sheenColor: sheen, ...extra, metalness: 0, clearcoat: 0 });
+  m.userData.felt = !extra.emissive && extra.roughness === undefined; // (eyes, lamps and other glossy bits get no fuzz)
+  return m;
+};
+// ---------- fuzz: shell fur ----------
+// Each felt piece gets a few see-through copies of itself pushed out along its normals, speckled with fibres that thin out
+// towards the tips. Together they read as fuzz standing off the surface and soften every silhouette.
+const FUZZ_LAYERS = 5, FUZZ_LENGTH = 0.028;
+const hairTex = (() => {
+  const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d'), img = g.createImageData(n, n);
+  for (let i = 0; i < n * n; i++) { const v = Math.floor(rnd() * 255); img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(0.9, 0.9); t.magFilter = THREE.NearestFilter;
+  return t;
+})();
+const fuzzMats = new Map();
+function fuzzMat(color, i) {
+  const key = color.getHex() + ':' + i;
+  if (!fuzzMats.has(key)) {
+    const f = (i + 1) / FUZZ_LAYERS;
+    const m = new THREE.MeshStandardMaterial({ color: color.clone().lerp(new THREE.Color(0x8c7b60), 0.08 + f * 0.14), roughness: 1, alphaMap: hairTex, alphaTest: 0.42 + f * 0.5 });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uFuzz = { value: f * FUZZ_LENGTH };
+      sh.vertexShader = 'uniform float uFuzz;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed += normalize(objectNormal) * uFuzz;');
+    };
+    fuzzMats.set(key, m);
+  }
+  return fuzzMats.get(key);
+}
+function fuzz(mesh) {
+  const g = mesh.geometry; if (!g.attributes.uv || !g.attributes.normal) return;
+  g.computeBoundingSphere();
+  const s = Math.max(mesh.scale.x, mesh.scale.y, mesh.scale.z);
+  if (g.boundingSphere.radius * s < 0.2) return; // (fingers, rivets, dials and other small parts stay crisp)
+  for (let i = 0; i < FUZZ_LAYERS; i++) { const sh = new THREE.Mesh(g, fuzzMat(mesh.material.color, i)); sh.receiveShadow = true; mesh.add(sh); }
+}
+
+const C = {
+  silver: clay(0x9fa9ad), cream: clay(0xe2d0a8), teal: clay(0x76b0a3), copper: clay(0xc4703d), rust: clay(0xa8552b),
+  belt: clay(0x7c5030), pouch: clay(0xa7834c), green: clay(0x8cbf63), eye: clay(0x1f3d38, { roughness: 0.35 }), white: clay(0xfaf6ea, { roughness: 0.4 }),
+  dark: clay(0x2c2a2a), red: clay(0xd2392b, { roughness: 0.45 }), lime: clay(0x6fcf4f, { roughness: 0.45 }), orange: clay(0xf0a33a), bulb: clay(0xffd76a, { emissive: 0xffb020, emissiveIntensity: 0.6 }),
+  base: clay(0x6f8a5a), face: clay(0xf4ead0),
+};
+
+const iggy = new THREE.Group();
+scene.add(iggy);
+function add(geo, mat, x, y, z, parent = iggy, { amp = 0.05, freq = 1.6, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1 } = {}) {
+  const m = new THREE.Mesh(amp ? lumpy(geo, amp * 0.45, freq * 0.55) : geo, mat); // (felt is soft and puffy, not lumpy)
+  m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.scale.set(sx, sy, sz);
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  if (mat.userData.felt) fuzz(m);
+  return m;
+}
+const sphere = (r, w = 48) => new THREE.SphereGeometry(r, w, Math.round(w * 0.75));
+const cyl = (rt, rb, h, s = 40) => new THREE.CylinderGeometry(rt, rb, h, s, 8);
+const box = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 6, r);
+const capsule = (r, l) => new THREE.CapsuleGeometry(r, l, 10, 24);
+const torus = (R, r) => new THREE.TorusGeometry(R, r, 18, 56);
+// ---------- stitching ----------
+const stitchGeo = new THREE.CapsuleGeometry(0.018, 0.075, 4, 8);
+/** running stitches round a ring (in the XZ plane) */
+function stitchRing(R, y, parent, mat, n = Math.round(R * 22)) {
+  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; const m = new THREE.Mesh(stitchGeo, mat); m.position.set(Math.cos(a) * R, y, Math.sin(a) * R); m.rotation.set(0, -(a + Math.PI / 2), Math.PI / 2); parent.add(m); }
+}
+/** running stitches round a rectangle facing forward */
+function stitchRect(cx, cy, z, w, h, parent, mat) {
+  const gap = 0.16;
+  for (let x = -w / 2; x <= w / 2 + 1e-6; x += gap) for (const y of [-h / 2, h / 2]) { const m = new THREE.Mesh(stitchGeo, mat); m.position.set(cx + x, cy + y, z); m.rotation.z = Math.PI / 2; parent.add(m); }
+  for (let y = -h / 2 + gap; y < h / 2 - 1e-6; y += gap) for (const x of [-w / 2, w / 2]) { const m = new THREE.Mesh(stitchGeo, mat); m.position.set(cx + x, cy + y, z); parent.add(m); }
+}
+
+/** a dab of rust: a flattened clay blob pressed onto a surface */
+function rustDab(x, y, z, ry, s = 1) {
+  add(sphere(0.18 * s, 20), C.rust, x, y, z, iggy, { amp: 0.06, freq: 4, ry, sz: 0.25, sx: 1.4 });
+}
+
+// ---------- painted weathering: rust and grime worked into the clay ----------
+function stainTexture(amount) {
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 1400 * amount; i++) { // soft grime and soot
+    const v = 120 + rnd() * 90; g.fillStyle = `rgba(${v},${v - 14},${v - 30},${0.07 + rnd() * 0.07})`;
+    g.beginPath(); g.ellipse(rnd() * 1024, rnd() * 1024, 10 + rnd() * 50, 8 + rnd() * 30, rnd() * 3, 0, 7); g.fill();
+  }
+  for (let k = 0; k < 26 * amount; k++) { // rust patches: clusters of speckles round a darker heart
+    const cx = rnd() * 1024, cy = rnd() * 1024, r = 18 + rnd() * 55;
+    for (let i = 0; i < 70; i++) {
+      const a = rnd() * 7, d = r * Math.sqrt(rnd());
+      g.fillStyle = `rgba(${150 + rnd() * 60},${70 + rnd() * 40},${30 + rnd() * 20},${0.25 + rnd() * 0.35})`;
+      g.beginPath(); g.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 2 + rnd() * 8, 2 + rnd() * 6, rnd() * 3, 0, 7); g.fill();
+    }
+    g.fillStyle = 'rgba(120,55,25,0.35)'; g.beginPath(); g.ellipse(cx, cy, r * 0.35, r * 0.25, rnd() * 3, 0, 7); g.fill();
+  }
+  for (let i = 0; i < 90 * amount; i++) { // streaks running down
+    g.strokeStyle = `rgba(140,80,40,${0.08 + rnd() * 0.1})`; g.lineWidth = 2 + rnd() * 5;
+    const x = rnd() * 1024, y = rnd() * 1024; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 8, y + 40 + rnd() * 90); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(0.45, 0.45); t.offset.set(rnd(), rnd());
+  return t;
+}
+C.cream = clay(0xeee0c0, { map: stainTexture(0.8) });
+C.silver = clay(0xb3bcbf, { map: stainTexture(0.22), roughness: 0.6, metalness: 0.12 });
+C.teal = clay(0x86bcae, { map: stainTexture(0.2) });
+C.copper = clay(0xc77a45, { roughness: 0.6, metalness: 0.1 });
+C.green = clay(0x93c26f);
+C.paleGreen = clay(0xcbe6b0, { roughness: 0.45 });
+// The Rusty Original is his first, cheapest suit: everything dulled, scuffed and stained.
+// (The fancier suits, Patchwork through Gold Circuit, are where the clean, bright colours belong.)
+C.cream = clay(0xdcc596, { map: stainTexture(1.5) }); // the big warm cream chest of his first suit, still grimy
+C.silver = clay(0x868b86, { map: stainTexture(1.0) });
+C.teal = clay(0x5f857a, { map: stainTexture(1.1) });
+C.copper = clay(0x93593a, { map: stainTexture(0.9) });
+C.belt = clay(0x553823, { map: stainTexture(0.8) }); C.pouch = clay(0x77593a, { map: stainTexture(1.3) });
+C.orange = clay(0xc28a3e); C.red = clay(0xa8402f, { roughness: 0.55 }); C.lime = clay(0x7fa35a, { roughness: 0.55 });
+C.face = clay(0xc9b994, { roughness: 0.95 }); C.green = clay(0x86ad66); C.paleGreen = clay(0xb7cf9c, { roughness: 0.5 });
+C.thread = clay(0xeadfc6); C.threadDark = clay(0x3b2f26);
+// ---------- which suit: the Rusty Original, or ?suit=gold for the Gold Circuit ----------
+const SUIT = ((q) => (['gold', 'patchwork'].includes(q) ? q : 'rusty'))(new URLSearchParams(location.search).get('suit')); // the Rusty Original is his everyday suit
+if (SUIT === 'patchwork') { // from the Patchwork sheet: mismatched welded armour, steel, teal and rust, brass reinforcement
+  C.cream = clay(0x7f978b, { map: stainTexture(1.6) });       // chest plate: weathered teal-grey steel
+  C.silver = clay(0x8b8f89, { map: stainTexture(1.1) });      // steel
+  C.teal = clay(0x5f8d7e, { map: stainTexture(1.0) });        // teal plate
+  C.rustPatch = clay(0xa65a33, { map: stainTexture(1.3) });
+  C.steelPatch = clay(0x767c78, { map: stainTexture(1.2) });
+  C.brass = clay(0xa8873f, { map: stainTexture(0.8) });
+  C.lamp = clay(0xffe08a, { emissive: 0xffc040, emissiveIntensity: 1.3 });
+  C.mesh = clay(0xc9a43c, { roughness: 0.9 });
+}
+if (SUIT === 'gold') { // his prestige suit: gold and brass plate, kept clean and polished
+  C.silver = clay(0xc39a3c, { map: stainTexture(0.18) });
+  C.cream = clay(0xb08a3e, { map: stainTexture(0.25) });
+  C.teal = clay(0xa9842f, { map: stainTexture(0.15) });
+  C.copper = clay(0xb4652c, { map: stainTexture(0.15) });
+  C.belt = clay(0x5e3f22, { map: stainTexture(0.3) }); C.pouch = clay(0x9b7a36, { map: stainTexture(0.3) });
+  C.face = clay(0xe2cf9a, { roughness: 0.95 });
+  C.briefs = clay(0x24504f, { map: stainTexture(0.15) });
+  C.trace = clay(0xff8a2a, { emissive: 0xff6510, emissiveIntensity: 1.1 });   // glowing circuit traces
+  C.amber = clay(0xffc45a, { emissive: 0xffa020, emissiveIntensity: 1.2 });   // amber lamps
+}
+
+/** squeeze a geometry's width and depth along its height: fn(y) -> [sx, sz] */
+function taper(geo, fn) {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const [sx, sz] = fn(p.getY(i)); p.setX(i, p.getX(i) * sx); p.setZ(i, p.getZ(i) * sz); }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ---------- torso: cream chest, wider at the top, silver frame ----------
+// The chest is a round barrel, as in the suit art: it swells out to the shoulders and curves in to the waist.
+// CHEST lists [height, half-width, half-depth] down its profile; the cross-section is a slightly squared ellipse.
+const CHEST = [[5.28, 1.22, 0.82], [5.42, 1.5, 1.0], [5.65, 1.6, 1.06], [6.4, 1.72, 1.1], [7.05, 1.86, 1.12], [7.42, 1.86, 1.08], [7.64, 1.68, 0.97], [7.8, 1.4, 0.8]];
+const CHEST_N = 4;
+function chestWD(y) {
+  const P = CHEST, n = P.length;
+  if (y <= P[0][0]) return [P[0][1], P[0][2]]; if (y >= P[n - 1][0]) return [P[n - 1][1], P[n - 1][2]];
+  let i = 0; while (P[i + 1][0] < y) i++;
+  const t = (y - P[i][0]) / (P[i + 1][0] - P[i][0]);
+  const cr = (k) => { const p0 = P[Math.max(0, i - 1)][k], p1 = P[i][k], p2 = P[i + 1][k], p3 = P[Math.min(n - 1, i + 2)][k];
+    return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t); };
+  return [cr(1), cr(2)];
+}
+/** how far the chest's surface stands out at (x, y): front for z > 0 */
+function chestZ(x, y) { const [w, d] = chestWD(y); const u = Math.min(1, Math.abs(x) / w); return d * Math.pow(1 - Math.pow(u, CHEST_N), 1 / CHEST_N); }
+const OLD_FRONT = (y) => 1.075 * (0.9 + 0.1 * ((y - 5.725) / 2.25)); // (where the chest's front details were first placed)
+{ const geo = new ParametricGeometry((u, v, target) => {
+    const y = CHEST[0][0] + v * (CHEST[CHEST.length - 1][0] - CHEST[0][0]), [w, d] = chestWD(y), a = -u * Math.PI * 2; // (wound this way round so its faces point outwards)
+    const c = Math.cos(a), s = Math.sin(a), f = Math.pow(Math.pow(Math.abs(c), CHEST_N) + Math.pow(Math.abs(s), CHEST_N), -1 / CHEST_N);
+    target.set(w * c * f, y, d * s * f);
+  }, 72, 48);
+  add(geo, C.cream, 0, 0, 0, iggy, { amp: 0.035, freq: 1.2 }); }
+/** re-seat the chest details added since `from` onto the curved chest, judged at (x, y) */
+const seatFrom = () => iggy.children.length;
+function seat(from, x, y, dx = 0, dy = 0) { const dz = chestZ(x + dx, y + dy) - OLD_FRONT(y); for (let i = from; i < iggy.children.length; i++) { const c = iggy.children[i].position; c.x += dx; c.y += dy; c.z += dz; } }
+// collar
+add(cyl(1.38, 1.5, 0.42), C.silver, 0, 7.78, 0, iggy, { amp: 0.035 });
+add(torus(1.4, 0.13), C.silver, 0, 7.99, 0, iggy, { rx: Math.PI / 2, amp: 0.025 });
+add(torus(1.47, 0.1), C.copper, 0, 7.58, 0, iggy, { rx: Math.PI / 2, amp: 0.02 });
+stitchRing(1.5, 7.8, iggy, C.threadDark);
+{ const from = seatFrom();
+// vent grille under the collar
+add(box(1.25, 0.55, 0.14, 0.1), C.silver, 0, 7.55, 1.07, iggy, { amp: 0.015 });
+for (let i = -3; i <= 3; i++) add(box(0.08, 0.36, 0.08, 0.03), C.dark, i * 0.15, 7.55, 1.14, iggy, { amp: 0 });
+seat(from, 0, 7.55, 0, -0.27); }
+{ const from = seatFrom();
+// control panel: two gauges, red and green lamps, a knob and the orange meter
+add(box(1.8, 1.1, 0.2, 0.12), C.silver, 0.12, 6.72, 1.04, iggy, { amp: 0.02 });
+add(box(1.68, 0.98, 0.06, 0.1), C.dark, 0.12, 6.72, 1.13, iggy, { amp: 0 });
+stitchRect(0.12, 6.72, 1.15, 1.95, 1.25, iggy, C.thread);
+for (const gx of [-0.38, 0.62]) {
+  add(cyl(0.27, 0.27, 0.1), C.copper, gx, 6.92, 1.17, iggy, { rx: Math.PI / 2, amp: 0.01 });
+  add(cyl(0.22, 0.22, 0.06), C.face, gx, 6.92, 1.21, iggy, { rx: Math.PI / 2, amp: 0.005 });
+  add(box(0.025, 0.17, 0.02, 0.01), C.dark, gx + 0.03, 6.97, 1.25, iggy, { rz: -0.6 - gx, amp: 0 });
+}
+add(sphere(0.07, 16), C.red, 0.12, 7.02, 1.19, iggy, { amp: 0 });
+add(sphere(0.07, 16), C.lime, 0.12, 6.82, 1.19, iggy, { amp: 0 });
+add(cyl(0.13, 0.13, 0.12), C.silver, -0.38, 6.45, 1.18, iggy, { rx: Math.PI / 2, amp: 0.01 });
+add(box(0.62, 0.3, 0.08, 0.04), C.orange, 0.55, 6.45, 1.16, iggy, { amp: 0.005 });
+for (let i = 0; i < 4; i++) add(box(0.02, 0.12, 0.02, 0.005), C.dark, 0.36 + i * 0.12, 6.47, 1.21, iggy, { amp: 0 });
+seat(from, 0.12, 6.72, 0.42, -0.38); } // (to his left of centre, as in the art)
+{ const from = seatFrom();
+// side vents low on the chest
+for (let i = 0; i < 3; i++) add(box(0.55, 0.06, 0.08, 0.025), C.dark, -0.95, 6.05 + i * 0.15, 1.02, iggy, { amp: 0 });
+
+seat(from, -0.95, 6.2, 0.33, -0.6); }
+// ribbed waist, belt, pouches and buckle, teal briefs
+for (let i = 0; i < 3; i++) add(cyl(1.1 - i * 0.04, 1.1 - i * 0.04, 0.14), C.silver, 0, 5.22 - i * 0.15, 0, iggy, { amp: 0.02 });
+add(cyl(1.25, 1.22, 0.4), C.belt, 0, 4.66, 0, iggy, { amp: 0.03 });
+stitchRing(1.265, 4.8, iggy, C.thread); stitchRing(1.245, 4.52, iggy, C.thread);
+add(box(0.5, 0.4, 0.14, 0.06), C.silver, 0.1, 4.66, 1.25, iggy, { amp: 0.015 });
+add(box(0.3, 0.22, 0.1, 0.04), C.belt, 0.1, 4.66, 1.32, iggy, { amp: 0 });
+for (const ry of [-0.55, 0.6, 1.05, -1.0]) add(box(0.45, 0.5, 0.26, 0.08), C.pouch, Math.sin(ry) * 1.28, 4.58, Math.cos(ry) * 1.28, iggy, { ry, amp: 0.03 });
+add(taper(sphere(1.12), (y) => [1, y < 0 ? 0.8 : 0.9]), C.teal, 0, 4.22, 0, iggy, { sy: 0.56, amp: 0.035 });
+
+// ---------- head: a tall glass dome with the green alien inside ----------
+const head = new THREE.Group(); head.position.set(0, 8.45, 0); iggy.add(head);
+// his face, as in the art: a little domed robot head, teal-green metal with a seam down the middle, a riveted copper crown
+// with an orange bulb, round lenses in thick-rimmed sockets, a grille for a mouth, an ear disc, a bobble antenna and a spring
+C.headMetal = clay(0x76a88f, { roughness: 0.85 }); C.headDark = clay(0x4f7d6a, { roughness: 0.85 });
+C.lens = clay(0x9fdccb, { roughness: 0.25 }); C.orangeBulb = clay(0xffa040, { emissive: 0xff7a10, emissiveIntensity: 0.9 });
+add(cyl(0.95, 0.9, 0.3), C.silver, 0, -1.05, 0, head, { amp: 0.02 });                                              // the seat he sits in
+const face = new THREE.Group(); face.position.y = 0.42; face.scale.setScalar(0.85); head.add(face); // (clear of the collar, sitting low in the dome)
+add(cyl(0.78, 0.8, 0.62), C.headMetal, 0, -0.56, 0, face, { amp: 0.008 });                                        // face
+add(new THREE.SphereGeometry(0.78, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2), C.headMetal, 0, -0.25, 0, face, { amp: 0.008 }); // dome of the head
+add(box(0.84, 0.3, 0.72, 0.1), C.copper, 0, 0.58, 0, face, { amp: 0.004 });                                       // copper crown: a rounded-rectangle plate on top
+for (const x of [-0.28, 0.28]) add(sphere(0.04, 8), C.headDark, x, 0.58, 0.37, face, { amp: 0 });                 // its rivets
+add(box(0.26, 0.04, 0.02, 0.01), C.headDark, 0, 0.55, 0.365, face, { amp: 0 });                                    // and a slot
+add(cyl(0.1, 0.13, 0.1), C.copper, 0, 0.77, 0, face, { amp: 0 });
+add(sphere(0.12, 20), C.orangeBulb, 0, 0.91, 0, face, { sy: 1.2, amp: 0 });                                         // the little bulb on top
+{ const seam = new THREE.Mesh(new THREE.TorusGeometry(0.785, 0.012, 6, 48, Math.PI), C.headDark); seam.position.y = -0.25; seam.rotation.y = Math.PI / 2; face.add(seam); }
+add(box(0.025, 0.3, 0.02, 0.008), C.headDark, 0, -0.42, 0.79, face, { amp: 0 });                                   // seam down the brow
+for (const ex of [-0.36, 0.36]) {
+  add(torus(0.235, 0.075), C.headDark, ex, -0.36, 0.72, face, { amp: 0 });                                        // thick socket rim
+  add(cyl(0.21, 0.21, 0.1), C.dark, ex, -0.36, 0.68, face, { rx: Math.PI / 2, amp: 0 });                         // the socket
+  add(sphere(0.195, 24), C.lens, ex, -0.36, 0.72, face, { sz: 0.55, amp: 0 });                                    // big glass lens
+  add(sphere(0.05, 10), C.white, ex + 0.07, -0.29, 0.83, face, { amp: 0 });                                       // glint
+}
+add(box(0.52, 0.26, 0.08, 0.1), C.headDark, 0, -0.74, 0.76, face, { amp: 0 });                                     // mouth grille frame
+add(box(0.38, 0.15, 0.06, 0.06), C.dark, 0, -0.76, 0.79, face, { amp: 0 });
+for (const y of [-0.73, -0.79]) add(box(0.34, 0.025, 0.03, 0.01), C.headMetal, 0, y, 0.82, face, { amp: 0 });      // grille bars
+for (const [x, y] of [[-0.62, -0.55], [0.62, -0.55], [-0.5, 0.05], [0.5, 0.05]]) add(sphere(0.035, 8), C.copper, x, y, Math.sqrt(Math.max(0, 0.79 ** 2 - x * x)), face, { amp: 0 }); // rivets
+add(cyl(0.21, 0.21, 0.1), C.copper, -0.81, -0.45, 0, face, { rz: Math.PI / 2, amp: 0 });                          // ear disc
+add(cyl(0.07, 0.07, 0.06), C.dark, -0.88, -0.45, 0, face, { rz: Math.PI / 2, amp: 0 });
+add(cyl(0.13, 0.13, 0.08), C.copper, 0.8, -0.45, 0, face, { rz: Math.PI / 2, amp: 0 });
+{ const st = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.55, 8), C.silver); st.position.set(-0.5, 0.35, 0.05); st.rotation.z = 0.45; face.add(st); }
+add(sphere(0.1, 16), C.headMetal, -0.62, 0.6, 0.05, face, { amp: 0 });                                             // bobble antenna
+{ const pts = []; for (let i = 0; i <= 60; i++) { const t = i / 60; pts.push(new THREE.Vector3(0.48 + Math.cos(t * Math.PI * 10) * 0.07, 0.12 + t * 0.45, Math.sin(t * Math.PI * 10) * 0.07)); }
+  face.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 160, 0.018, 6), C.silver)); }     // spring
+{ const pts = []; for (let i = 0; i <= 40; i++) { const t = i / 40; pts.push(new THREE.Vector3(-(0.95 + 0.08 * Math.sin(t * 20)), -0.95 + t * 0.7, -0.1 + 0.1 * Math.cos(t * 20))); }
+  face.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.03, 8), C.copper)); }      // a coiled wire at his side
+const glass = new THREE.MeshPhysicalMaterial({ color: 0xe6fff8, roughness: 0.05, transmission: 1, thickness: 0.15, ior: 1.35, transparent: true, opacity: 0.3, clearcoat: 1, envMapIntensity: 1.5, depthWrite: false });
+const dome = new THREE.Mesh(new THREE.SphereGeometry(1.42, 64, 48, 0, Math.PI * 2, 0, 1.9), glass);
+head.add(dome);
+// antenna: a little turret, a spring and a bulb
+add(cyl(0.18, 0.3, 0.22), C.silver, 0, 1.4, 0, head, { amp: 0.015 });
+{ const pts = []; for (let i = 0; i <= 160; i++) { const t = i / 160; const r = 0.2 - t * 0.09; pts.push(new THREE.Vector3(Math.cos(t * Math.PI * 14) * r, 1.5 + t * 0.95, Math.sin(t * Math.PI * 14) * r)); }
+  add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 500, 0.035, 8), C.silver, 0, 0, 0, head, { amp: 0 }); }
+add(cyl(0.02, 0.02, 0.22), C.silver, 0, 2.55, 0, head, { amp: 0 });
+add(sphere(0.13, 24), C.bulb, 0, 2.72, 0, head, { amp: 0 });
+const glow = new THREE.PointLight(0xffc04a, 2.5, 3); glow.position.set(0, 2.75, 0.2); head.add(glow);
+
+// ---------- arms, as in the art: a ball in a socket under the chest's rounded shoulder, a tapered silver upper arm,
+// a hinge elbow, a teal bracer with wide copper bands and a slotted vent, a long three-fingered claw with a thumb ----------
+function arm(side) {
+  const g = new THREE.Group(); g.position.set(side * 1.95, 6.95, 0); g.rotation.z = side * 0.06; iggy.add(g);
+  add(torus(0.34, 0.09), C.dark, 0, 0.02, 0, g, { ry: Math.PI / 2, amp: 0 });                                       // the socket
+  add(sphere(0.32), C.silver, 0, 0, 0, g, { amp: 0.01 });                                                              // the ball
+  add(cyl(0.11, 0.11, 0.07), C.dark, side * 0.32, 0, 0, g, { rz: Math.PI / 2, amp: 0 });                              // its bolt
+  add(cyl(0.25, 0.21, 1.25, 40), C.silver, 0, -0.86, 0, g, { amp: 0.015 });                                           // upper arm
+  add(box(0.018, 1.0, 0.02, 0.005), C.dark, 0, -0.86, 0.235, g, { amp: 0 });                                          // its seam
+  for (const y of [-0.45, -1.2]) add(sphere(0.03, 8), C.dark, 0.08, y, 0.23, g, { amp: 0 });
+  add(torus(0.25, 0.045), C.copper, 0, -0.3, 0, g, { rx: Math.PI / 2, amp: 0 });
+  const el = new THREE.Group(); el.position.set(0, -1.6, 0); g.add(el); g.userData.elbow = el;
+  add(cyl(0.26, 0.26, 0.5, 32), C.silver, 0, 0, 0, el, { rz: Math.PI / 2, amp: 0.01 });                              // hinge
+  for (const sx of [-1, 1]) { add(cyl(0.2, 0.2, 0.06), C.dark, sx * 0.27, 0, 0, el, { rz: Math.PI / 2, amp: 0 }); add(cyl(0.08, 0.08, 0.08), C.copper, sx * 0.3, 0, 0, el, { rz: Math.PI / 2, amp: 0 }); }
+  add(taper(cyl(0.42, 0.38, 1.12, 40), (y) => { const b = 1 + 0.07 * Math.cos(y * 2.6); return [b, b]; }), C.teal, 0, -0.86, 0.02, el, { amp: 0.02 }); // the bracer
+  stitchRing(0.45, -0.45, el, C.thread); stitchRing(0.41, -1.27, el, C.thread);
+  add(cyl(0.45, 0.45, 0.16), C.copper, 0, -0.3, 0.02, el, { amp: 0.008 });                                            // wide copper bands
+  add(cyl(0.41, 0.41, 0.16), C.copper, 0, -1.42, 0.02, el, { amp: 0.008 });
+  add(box(0.24, 0.5, 0.06, 0.1), C.silver, 0, -0.86, 0.44, el, { amp: 0 });                                          // slotted vent
+  for (let i = 0; i < 4; i++) add(box(0.15, 0.035, 0.03, 0.01), C.dark, 0, -0.68 - i * 0.12, 0.47, el, { amp: 0 });
+  add(cyl(0.17, 0.2, 0.22), C.silver, 0, -1.57, 0.02, el, { amp: 0.01 });                                             // wrist
+  add(sphere(0.12, 12), C.dark, 0, -1.66, 0.02, el, { amp: 0 });
+  // the claw: three long fingers and a thumb, two joints each, gently curled
+  const hand = new THREE.Group(); hand.position.set(0, -1.72, 0.02); hand.scale.setScalar(1.65); el.add(hand);
+  add(box(0.5, 0.34, 0.24, 0.08), C.silver, 0, -0.14, 0, hand, { amp: 0.01 });
+  hand.userData.fingers = [];
+  const finger = (x, z, rz, ry, len, thumb = false) => {
+    // three segments to a finger (three knuckles), two to the thumb
+    const L = len * 1.8, segs = thumb ? [L * 0.55, L * 0.45] : [L * 0.42, L * 0.32, L * 0.26];
+    const f = new THREE.Group(); f.position.set(x, -0.3, z); f.rotation.set(0.15, ry, rz); hand.add(f);
+    const groups = [f];
+    segs.forEach((sl, k) => {
+      const parent = groups[k], r = 0.048 - k * 0.005;
+      add(sphere(r + 0.01, 12), C.dark, 0, 0, 0, parent, { amp: 0 });                                             // the knuckle
+      add(capsule(r, sl), C.silver, 0, -sl / 2 - r, 0, parent, { amp: 0.004 });
+      if (k < segs.length - 1) { const g2 = new THREE.Group(); g2.position.set(0, -sl - 2 * r, 0); g2.rotation.x = k === 0 ? 0.45 : 0.35; parent.add(g2); groups.push(g2); }
+    });
+    hand.userData.fingers.push({ f, tip: groups[1], end: groups[2], i: hand.userData.fingers.length, thumb, side });
+  };
+  finger(-0.165, 0.05, 0.12, 0, 0.33); finger(-0.055, 0.06, 0.04, 0, 0.37); finger(0.055, 0.06, -0.04, 0, 0.37); finger(0.165, 0.05, -0.12, 0, 0.33);
+  finger(-side * 0.31, -0.04, -side * 0.55, 0, 0.26, true); // the thumb, out to the side and splayed away from the fingers
+  g.userData.hand = hand;
+  return g;
+}
+const arms = { [-1]: arm(-1), [1]: arm(1) }; // (side -1 is his right, the viewer's left)
+
+// ---------- holster on his right hip, and the raygun in it ----------
+const holster = new THREE.Group(); holster.position.set(-1.42, 4.2, 0.55); holster.rotation.set(0.05, -0.55, 0.14); iggy.add(holster);
+add(box(0.5, 1.0, 0.34, 0.15), C.pouch, 0, -0.1, 0, holster, { amp: 0.03 });
+add(box(0.56, 0.12, 0.4, 0.05), C.belt, 0, 0.38, 0, holster, { amp: 0.01 });   // the holster's mouth
+/** the raygun, in its own space: barrel along +z, grip hanging down (-y), the hand closes round GUN_GRIP */
+const gun = new THREE.Group();
+add(cyl(0.15, 0.18, 0.72), C.teal, 0, 0.12, 0.3, gun, { rx: Math.PI / 2, amp: 0.01 });               // body
+add(sphere(0.17, 24), C.copper, 0, 0.12, -0.1, gun, { amp: 0.01 });                                    // back ball
+for (const [z, r] of [[0.62, 0.2], [0.73, 0.16], [0.83, 0.12]]) add(torus(r, 0.035), C.copper, 0, 0.12, z, gun, { amp: 0 }); // emitter rings
+add(cyl(0.05, 0.07, 0.2), C.copper, 0, 0.12, 0.9, gun, { rx: Math.PI / 2, amp: 0 });
+add(sphere(0.07, 16), C.bulb, 0, 0.12, 1.0, gun, { amp: 0 });                                          // the glowing tip
+add(box(0.05, 0.18, 0.36, 0.02), C.copper, 0, 0.31, 0.22, gun, { amp: 0, rx: -0.2 });                  // fin
+add(box(0.17, 0.46, 0.22, 0.07), C.copper, 0, -0.16, -0.04, gun, { amp: 0.01, rx: 0.32 });            // grip, raked back
+add(torus(0.1, 0.025), C.dark, 0, -0.03, 0.14, gun, { amp: 0, ry: Math.PI / 2 });                       // trigger guard
+const GUN_GRIP = new THREE.Vector3(0, -0.15, -0.06);
+// holstered: barrel down into the holster, grip out of the top
+gun.position.set(0, 0.62, 0.02); gun.rotation.set(Math.PI / 2 + 0.25, 0, 0); holster.add(gun);
+const gunHome = { pos: gun.position.clone(), quat: gun.quaternion.clone() };
+
+// ---------- legs: slim silver, big round knees, rounded boots ----------
+function leg(side) {
+  const g = new THREE.Group(); g.position.set(side * 0.66, 3.95, 0); g.rotation.z = side * 0.03; iggy.add(g);
+  add(sphere(0.32), C.silver, 0, 0, 0, g, { amp: 0.01 });
+  add(cyl(0.35, 0.27, 1.45, 40), C.silver, 0, -0.76, 0, g, { amp: 0.02 });                                           // thigh: wide at the top, narrow at the knee
+  add(box(0.018, 1.1, 0.02, 0.005), C.dark, side * 0.08, -0.8, 0.3, g, { amp: 0 });                                     // its seam
+  for (const y of [-0.4, -0.8, -1.2]) add(sphere(0.03, 8), C.dark, side * 0.17, y, 0.27 - (y + 0.4) * 0.05, g, { amp: 0 });
+  const knee = new THREE.Group(); knee.position.set(0, -1.65, 0.03); g.add(knee);
+  add(cyl(0.25, 0.25, 0.6, 32), C.silver, 0, 0, 0, knee, { rz: Math.PI / 2, amp: 0.01 });                             // knee hinge
+  add(cyl(0.27, 0.27, 0.08), C.silver, side * 0.32, 0, 0, knee, { rz: Math.PI / 2, amp: 0 });                         // round side joint
+  add(torus(0.2, 0.04), C.dark, side * 0.37, 0, 0, knee, { ry: Math.PI / 2, amp: 0 });
+  add(cyl(0.09, 0.09, 0.1), C.dark, side * 0.37, 0, 0, knee, { rz: Math.PI / 2, amp: 0 });
+  add(taper(box(0.64, 0.72, 0.22, 0.1), (y) => [1 - Math.max(0, -y) * 0.25, 1]), C.copper, 0, 0.04, 0.3, knee, { rx: -0.08, amp: 0.006 }); // the bronze knee shield
+  add(sphere(0.04, 8), C.dark, 0, 0.26, 0.42, knee, { amp: 0 });
+  add(torus(0.27, 0.05), C.dark, 0, -0.32, 0, knee, { rx: Math.PI / 2, amp: 0 });                                     // dark band below
+  add(cyl(0.29, 0.3, 1.35, 40), C.silver, 0, -0.98, -0.01, knee, { amp: 0.02 });                                       // shin
+  add(box(0.018, 1.0, 0.02, 0.005), C.dark, side * 0.06, -1.0, 0.27, knee, { amp: 0 });
+  for (const y of [-0.55, -0.95, -1.35]) add(sphere(0.03, 8), C.dark, side * 0.15, y, 0.25, knee, { amp: 0 });
+  { const pts = []; for (let i = 0; i <= 80; i++) { const t = i / 80; pts.push(new THREE.Vector3(side * (0.27 + 0.04 * Math.cos(t * 40)), -0.4 - t * 1.0, -0.12 + 0.04 * Math.sin(t * 40))); }
+    knee.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 240, 0.022, 6), C.copper)); }      // a coiled cable down the calf
+  const ankle = new THREE.Group(); ankle.position.set(0, -1.7, -0.03); knee.add(ankle);
+  for (const sx of [-1, 1]) add(cyl(0.14, 0.14, 0.06), C.silver, sx * 0.34, 0.02, 0, ankle, { rz: Math.PI / 2, amp: 0 }); // ankle bolts
+  // his boots, as in the art: a stout rounded silver shoe with a bronze cuff at the ankle, on a brown sole
+  add(cyl(0.3, 0.33, 0.3, 32), C.silver, 0, -0.05, 0, ankle, { amp: 0.01 });                                         // the shin meets the boot
+  add(cyl(0.36, 0.38, 0.13, 32), C.copper, 0, -0.17, 0.02, ankle, { amp: 0.006 });                                    // bronze cuff
+  add(sphere(0.5, 40), C.silver, 0, -0.3, 0.3, ankle, { sx: 0.84, sy: 0.72, sz: 1.42, rx: -0.06, amp: 0.012 });       // the shoe, long and rounded
+  add(sphere(0.4, 32), C.silver, 0, -0.33, -0.22, ankle, { sx: 0.92, sy: 0.72, sz: 0.85, amp: 0.01 });              // its heel
+  add(box(0.84, 0.13, 1.5, 0.06), C.belt, 0, -0.58, 0.28, ankle, { amp: 0.006 });                                      // brown sole
+  add(sphere(0.42, 24), C.belt, 0, -0.58, 0.98, ankle, { sx: 1.0, sy: 0.15, sz: 0.55, amp: 0 });                      // rounded at the toe
+  return { hip: g, knee, ankle };
+}
+const legs = { [-1]: leg(-1), [1]: leg(1) };
+// the torso, belt and helmet ride on the hips; collect everything that isn't a limb so it can bob and sway together
+const body = new THREE.Group(); iggy.add(body);
+for (const c of [...iggy.children]) if (c !== body && !Object.values(legs).some((l) => l.hip === c)) body.add(c);
+// ---------- Gold Circuit extras: dome cage, amber lamps, glowing circuits, pauldrons, gauntlet plates, shin guards ----------
+if (SUIT === 'gold') {
+  // the briefs are dark teal in this suit
+  const briefs = body.children.find((m) => m.material === C.teal && Math.abs(m.position.y - 4.22) < 0.02);
+  if (briefs) { briefs.material = C.briefs; briefs.children.forEach((sh, i) => { sh.material = fuzzMat(C.briefs.color, i); }); }
+  // a gold cage over the dome: four hoops over the top, a band round it, a little lantern crown
+  for (let i = 0; i < 4; i++) {
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.055, 10, 72, Math.PI + 1.3), C.silver);
+    hoop.rotation.set(0, (i * Math.PI) / 4, -0.65); hoop.castShadow = true; head.add(hoop);
+  }
+  for (const [y, R] of [[0.35, 1.38], [-0.4, 1.38]]) { const band = new THREE.Mesh(new THREE.TorusGeometry(R, 0.06, 10, 72), C.silver); band.position.y = y; band.rotation.x = Math.PI / 2; head.add(band); }
+  for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; add(sphere(0.045, 8), C.copper, Math.cos(a) * 1.42, 0.35, Math.sin(a) * 1.42, head, { amp: 0 }); } // rivets
+  add(cyl(0.34, 0.4, 0.12), C.silver, 0, 1.32, 0, head, { amp: 0 });
+  // amber lamps either side of the collar
+  for (const sx of [-1, 1]) { add(cyl(0.2, 0.22, 0.12), C.silver, sx * 0.98, 7.71, 1.08, body, { rx: Math.PI / 2, amp: 0 }); add(sphere(0.15, 20), C.amber, sx * 0.98, 7.71, 1.15, body, { amp: 0 }); }
+  // glowing circuit traces on the chest, with solder pads at their ends
+  const zAt = (y, x = 0) => chestZ(x, y) + 0.035;
+  const trace = (pts) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], len = Math.hypot(x1 - x0, y1 - y0);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(x0 === x1 ? 0.045 : len + 0.045, y0 === y1 ? 0.045 : len + 0.045, 0.03), C.trace);
+      m.position.set((x0 + x1) / 2, (y0 + y1) / 2, zAt((y0 + y1) / 2, (x0 + x1) / 2)); body.add(m);
+    }
+    for (const [x, y] of [pts[0], pts[pts.length - 1]]) { const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 12), C.trace); pad.rotation.x = Math.PI / 2; pad.position.set(x, y, zAt(y, x) + 0.01); body.add(pad); }
+  };
+  [[[-0.85, 7.05], [-1.15, 7.05], [-1.15, 6.5], [-0.88, 6.5]], [[-0.85, 6.8], [-1.02, 6.8]], [[1.1, 7.15], [1.22, 7.15], [1.22, 6.3]], [[1.1, 6.6], [1.16, 6.6]],
+   [[-0.6, 5.95], [0.9, 5.95]], [[0.2, 5.95], [0.2, 6.1]], [[-0.3, 7.32], [-0.75, 7.32], [-0.75, 7.15]], [[0.95, 7.32], [0.7, 7.32]]].forEach(trace);
+  // bulky pauldrons, a star on the right one
+  for (const s of [-1, 1]) {
+    add(sphere(0.98), C.silver, s * 0.12, 0.3, 0, arms[s], { sy: 0.55, sz: 1.05, amp: 0.02 });
+    add(torus(0.92, 0.07), C.copper, s * 0.12, 0.2, 0, arms[s], { rx: Math.PI / 2, amp: 0 });
+  }
+  { const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.09 : 0.22; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+    const star = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015 }), C.cream);
+    star.position.set(-0.3, 0.48, 0.86); star.rotation.set(-0.55, -0.35, 0); arms[-1].add(star); }
+  // armoured plates on the outside of each forearm, and shin guards
+  for (const s of [-1, 1]) {
+    const el = arms[s].userData.elbow;
+    add(box(0.2, 1.05, 0.78, 0.07), C.silver, s * 0.47, -0.85, 0.02, el, { amp: 0.01 });
+    for (const y of [-0.5, -0.85, -1.2]) add(sphere(0.045, 8), C.copper, s * 0.58, y, 0.3, el, { amp: 0 });
+    add(box(0.52, 0.95, 0.16, 0.06), C.silver, 0, -0.75, 0.3, legs[s].knee, { amp: 0.01 });
+    add(cyl(0.07, 0.07, 1.0), C.copper, s * 0.3, -0.85, -0.3, legs[s].knee, { amp: 0 }); // hydraulic shock absorber
+  }
+}
+
+// ---------- hoses and wires between the joints ----------
+// Each one is a curve from a point on one part to a point on another, rebuilt every frame so it flexes as he moves.
+const hoses = [];
+const V = (a) => new THREE.Vector3(...a);
+function hose(pa, a, da, pb, b, db, r, mat) {
+  const m = new THREE.Mesh(new THREE.BufferGeometry(), mat); m.castShadow = true; scene.add(m);
+  hoses.push({ pa, a: V(a), da: V(da), pb, b: V(b), db: V(db), r, m });
+  for (const [par, at] of [[pa, a], [pb, b]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.45, r * 1.45, r * 2.4, 14), C.copper); c.position.copy(V(at)); c.castShadow = true; par.add(c); } // clamps
+}
+const _a = new THREE.Vector3(), _a2 = new THREE.Vector3(), _b = new THREE.Vector3(), _b2 = new THREE.Vector3();
+function updateHoses() {
+  iggy.updateMatrixWorld(true);
+  for (const h of hoses) {
+    _a.copy(h.a).applyMatrix4(h.pa.matrixWorld); _a2.copy(h.a).add(h.da).applyMatrix4(h.pa.matrixWorld);
+    _b.copy(h.b).applyMatrix4(h.pb.matrixWorld); _b2.copy(h.b).add(h.db).applyMatrix4(h.pb.matrixWorld);
+    h.m.geometry.dispose();
+    h.m.geometry = new THREE.TubeGeometry(new THREE.CubicBezierCurve3(_a.clone(), _a2.clone(), _b2.clone(), _b.clone()), 36, h.r, 10);
+  }
+}
+for (const s of [-1, 1]) {
+  const A = arms[s], el = A.userData.elbow, hd = A.userData.hand, L = legs[s];
+  // arms: shoulder to forearm round the back, a wire across the inside of the elbow, forearm to wrist
+  hose(A, [s * 0.35, -0.15, -0.5], [s * 0.55, -0.35, -0.25], el, [s * 0.25, -0.45, -0.32], [s * 0.45, 0.35, -0.2], 0.065, C.copper);
+  hose(A, [-s * 0.16, -1.15, 0.12], [-s * 0.12, -0.25, 0.38], el, [-s * 0.3, -0.42, 0.22], [-s * 0.12, 0.25, 0.35], 0.045, C.dark);
+  hose(el, [s * 0.36, -1.3, -0.18], [s * 0.3, -0.1, -0.05], hd, [s * 0.18, -0.08, -0.1], [s * 0.25, 0.15, 0], 0.04, C.copper);
+  // torso: chest to belt at each side, collar to the back of the chest
+  hose(body, [s * 1.5, 6.25, -0.55], [s * 0.45, -0.2, -0.15], body, [s * 1.22, 5.15, -0.55], [s * 0.45, 0.2, -0.1], 0.06, C.dark);
+  hose(body, [s * 0.55, 7.95, -1.15], [0, 0.05, -0.55], body, [s * 0.8, 6.55, -1.1], [0, 0, -0.6], 0.06, C.copper);
+}
+// ---------- and a tangle of thin wires ----------
+C.wireRed = clay(0x8c3a2b); C.wireYellow = clay(0xa88a3c); C.wireBlue = clay(0x3f5568); C.wireBlack = clay(0x2a2622);
+{
+  const WIRE = [C.wireRed, C.wireYellow, C.wireBlue, C.wireBlack, C.copper];
+  let w = 0;
+  const wire = (pa, a, da, pb, b, db) => hose(pa, a, da, pb, b, db, 0.022 + (w % 3) * 0.006, WIRE[w++ % WIRE.length]);
+  const j = (v, k) => v + Math.sin(w * 12.9898 + k * 78.233) * 0.05; // a little jitter so no two run alike
+  for (const s of [-1, 1]) {
+    const A = arms[s], el = A.userData.elbow, hd = A.userData.hand, L = legs[s];
+    for (let i = 0; i < 3; i++) // down the outside of the upper arm into the forearm
+      wire(A, [s * j(0.28, 1), -0.35 - i * 0.12, j(0.15, 2) - i * 0.15], [s * (0.35 + i * 0.08), -0.4, 0.1], el, [s * 0.38, j(-0.4, 3), 0.15 - i * 0.18], [s * (0.35 + i * 0.1), 0.3, 0]);
+    for (let i = 0; i < 2; i++) // across the front of the elbow
+      wire(A, [j(0, 4) - s * 0.1, -1.0 - i * 0.12, 0.2], [0, -0.1, 0.32 + i * 0.12], el, [-s * 0.15 + i * 0.12, -0.5, 0.4], [0, 0.2, 0.3 + i * 0.1]);
+    for (let i = 0; i < 2; i++) // forearm to wrist
+      wire(el, [s * 0.3 - i * s * 0.2, -1.32, 0.25 - i * 0.45], [s * 0.2, -0.15, 0.1], hd, [s * 0.15 - i * s * 0.1, -0.05, 0.12 - i * 0.2], [s * 0.2, 0.15, 0.05]);
+    // (no wires across the front of the chest: in the art it is clear)
+    for (let i = 0; i < 2; i++) // chest to belt at the side
+      wire(body, [s * 1.5, 6.6 - i * 0.3, 0.3 - i * 0.4], [s * 0.35, -0.1, 0.1], body, [s * 1.22, 5.1, 0.35 - i * 0.5], [s * 0.35, 0.15, 0.1]);
+    for (let i = 0; i < 2; i++) // down the back
+      wire(body, [s * (0.2 + i * 0.25), 7.9, -1.1], [0, 0, -0.45 - i * 0.15], body, [s * (0.3 + i * 0.35), 5.3, -1.12], [0, 0.1, -0.5 - i * 0.15]);
+  }
+}
+
+// pebbles on the plinth, moved past his feet while he walks (a treadmill under a walk cycle)
+const pebbles = new THREE.Group(); pebbles.rotation.y = -0.38; scene.add(pebbles);
+iggy.position.y = 0.0;
+iggy.rotation.y = -0.38;
+
+// ---------- Patchwork suit, from its sheet ----------
+if (SUIT === 'patchwork') {
+  // the single centre antenna gives way to two spring antennae
+  for (const c of [...head.children]) {
+    const g = c.geometry; if (!g && !c.isLight) continue;
+    if (c.isLight) { c.visible = false; continue; }
+    g.computeBoundingBox();
+    const top = g.boundingBox.max.y + c.position.y;
+    if (c.position.y > 1.3 || (g.type === 'TubeGeometry' && g.boundingBox.min.y > 1.3)) c.visible = false;
+    else if (top > 1.35 && Math.abs(c.position.x) < 0.05 && g.type === 'TubeGeometry') c.visible = false;
+  }
+  for (const [sx, len] of [[-1, 1.15], [1, 0.85]]) {
+    const ant = new THREE.Group(); ant.position.set(sx * 0.7, 1.14, 0.05); ant.rotation.z = -sx * 0.5; head.add(ant);
+    add(cyl(0.12, 0.17, 0.12), C.brass, 0, 0.04, 0, ant, { amp: 0 });
+    const pts = []; for (let i = 0; i <= 120; i++) { const t = i / 120, r = 0.11 - t * 0.05; pts.push(new THREE.Vector3(Math.cos(t * Math.PI * 16) * r, 0.1 + t * len, Math.sin(t * Math.PI * 16) * r)); }
+    ant.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 400, 0.025, 6), C.silver));
+    add(cyl(0.015, 0.015, 0.3), C.silver, 0, len + 0.25, 0, ant, { amp: 0 });
+    add(sphere(0.055, 10), C.dark, 0, len + 0.42, 0, ant, { amp: 0 });
+  }
+  // brass reinforcement straps over the dome, riveted
+  for (const ry of [0.55, -1.0]) {
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.065, 8, 72, Math.PI + 1.3), C.brass);
+    hoop.rotation.set(0, ry, -0.65); head.add(hoop); // (hugs the glass)
+    for (let a = 0.25; a < Math.PI + 1.1; a += 0.32) { const r = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), C.dark); r.position.set(Math.cos(a) * 1.49, Math.sin(a) * 1.49, 0); hoop.add(r); }
+  }
+  // the headlamp on the collar, on his left
+  add(cyl(0.24, 0.27, 0.26), C.brass, 0.95, 7.78, 1.0, body, { rx: Math.PI / 2 - 0.25, ry: 0.5, amp: 0 });
+  add(torus(0.22, 0.04), C.silver, 1.0, 7.8, 1.13, body, { ry: 0.5, rx: -0.25, amp: 0 });
+  add(sphere(0.19, 20), C.lamp, 1.0, 7.8, 1.12, body, { sz: 0.5, ry: 0.5, amp: 0 });
+  // mismatched welded plates on the chest, each stitched on
+  /** a plate of felt bent over the chest (front, or back with side = -1), stitched round its edge */
+  const plate = (x, y, w, h, m, side = 1) => {
+    const g = new THREE.BoxGeometry(w, h, 0.05, 16, 10, 1), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, side * (chestZ(x + p.getX(i), y + p.getY(i)) + 0.03) + p.getZ(i));
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, m); mesh.position.set(x, y, 0); mesh.castShadow = mesh.receiveShadow = true; body.add(mesh);
+    for (let u = -w / 2 + 0.05; u <= w / 2 - 0.05 + 1e-6; u += 0.15) for (const v of [-h / 2 + 0.04, h / 2 - 0.04]) { const st = new THREE.Mesh(stitchGeo, C.threadDark); st.position.set(x + u, y + v, side * (chestZ(x + u, y + v) + 0.065)); st.rotation.z = Math.PI / 2; body.add(st); }
+    for (let v = -h / 2 + 0.15; v < h / 2 - 0.05; v += 0.15) for (const u of [-w / 2 + 0.04, w / 2 - 0.04]) { const st = new THREE.Mesh(stitchGeo, C.threadDark); st.position.set(x + u, y + v, side * (chestZ(x + u, y + v) + 0.065)); body.add(st); }
+  };
+  for (const [x, y, w, h, m] of [[-0.15, 7.45, 2.5, 0.62, C.rustPatch], [-0.95, 6.95, 0.62, 0.55, C.rustPatch], [1.0, 6.55, 0.5, 0.55, C.teal], [0.95, 5.98, 0.62, 0.42, C.steelPatch], [-0.3, 5.93, 0.9, 0.3, C.rustPatch]]) plate(x, y, w, h, m); // a big rust bib across the top, odd plates below
+  for (const sx of [-1, 1]) plate(sx * 0.62, 7.15, 0.9, 0.7, sx < 0 ? C.teal : C.rustPatch, -1); // and on his back
+  // the ribbed brass pauldron on his right shoulder
+  for (let i = 0; i < 4; i++) // solid stacked plates, each a little smaller and further down the arm
+    add(sphere(0.86 - i * 0.07, 40), C.brass, -0.14 - i * 0.08, 0.36 - i * 0.2, 0, arms[-1], { sy: 0.36, sz: 1.04, rz: 0.5 + i * 0.12, amp: 0.006 });
+  // a wire-mesh vent box low on his right side
+  add(box(0.18, 0.62, 0.62, 0.04), C.dark, -1.46, 6.15, 0.45, body, { amp: 0 });
+  for (let i = 0; i < 5; i++) { add(box(0.03, 0.58, 0.025, 0.005), C.mesh, -1.57, 6.15, 0.2 + i * 0.125, body, { amp: 0 }); add(box(0.03, 0.025, 0.58, 0.005), C.mesh, -1.57, 5.9 + i * 0.125, 0.45, body, { amp: 0 }); }
+  // the scrap battery module on his back, with its leads
+  add(box(1.15, 1.0, 0.45, 0.08), C.teal, 0, 6.75, -1.47, body, { amp: 0.01 });
+  add(box(1.2, 0.12, 0.5, 0.03), C.dark, 0, 6.35, -1.47, body, { amp: 0 });
+  for (const sx of [-1, 1]) { add(cyl(0.09, 0.11, 0.16), C.copper, sx * 0.32, 7.33, -1.47, body, { amp: 0 }); add(cyl(0.05, 0.05, 0.06), C.dark, sx * 0.32, 7.43, -1.47, body, { amp: 0 }); }
+  add(cyl(0.2, 0.2, 0.06), C.face, 0, 6.8, -1.71, body, { rx: Math.PI / 2, amp: 0 });
+  stitchRect(0, 6.75, -1.71, 1.05, 0.9, body, C.threadDark);
+  for (const sx of [-1, 1]) hose(body, [sx * 0.32, 7.45, -1.47], [sx * 0.1, 0.5, 0.1], arms[sx], [sx * 0.2, -0.3, -0.5], [0, 0.1, -0.6], 0.05, C.wireBlack);
+  // his right forearm: wire wrapped round it, and the grapple / scavenger tool
+  { const el = arms[-1].userData.elbow;
+    for (let i = 0; i < 6; i++) add(torus(0.455, 0.028), [C.copper, C.wireRed, C.copper, C.wireYellow, C.copper, C.wireBlack][i], -0.02, -0.35 - i * 0.16, 0.02, el, { rx: Math.PI / 2 + (i % 2 ? 0.12 : -0.12), amp: 0 });
+    add(cyl(0.12, 0.12, 0.85), C.steelPatch, -0.56, -0.95, 0.12, el, { amp: 0.005 });
+    add(box(0.16, 0.2, 0.2, 0.04), C.brass, -0.56, -0.5, 0.12, el, { amp: 0 });
+    for (const [px, pz] of [[-0.06, 0.06], [0.06, 0.06], [0, -0.08]]) add(box(0.04, 0.32, 0.04, 0.01), C.silver, -0.56 + px, -1.48, 0.12 + pz, el, { rx: pz * 3, rz: -px * 4, amp: 0 }); }
+  // a gear on his left knee, a round pad on his right
+  { const k = legs[1].knee;
+    add(cyl(0.3, 0.3, 0.09), C.brass, 0.42, 0, 0, k, { rz: Math.PI / 2, amp: 0 });
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; add(box(0.08, 0.1, 0.11, 0.01), C.brass, 0.42, Math.cos(a) * 0.33, Math.sin(a) * 0.33, k, { rx: a, amp: 0 }); }
+    add(cyl(0.09, 0.09, 0.14), C.dark, 0.45, 0, 0, k, { rz: Math.PI / 2, amp: 0 }); }
+  add(sphere(0.3, 20), C.dark, 0, 0, 0.3, legs[-1].knee, { sz: 0.45, amp: 0 });
+  // a key on a chain from his belt
+  { const ch = new THREE.Group(); ch.position.set(0.62, 4.78, 1.27); body.add(ch);
+    for (let i = 0; i < 4; i++) add(torus(0.045, 0.012), C.silver, 0, -i * 0.075, 0, ch, { ry: i % 2 ? Math.PI / 2 : 0, amp: 0 });
+    add(torus(0.08, 0.022), C.brass, 0, -0.36, 0, ch, { amp: 0 });
+    add(box(0.035, 0.32, 0.02, 0.01), C.brass, 0, -0.6, 0, ch, { amp: 0 });
+    add(box(0.09, 0.035, 0.02, 0.01), C.brass, 0.05, -0.7, 0, ch, { amp: 0 }); add(box(0.07, 0.035, 0.02, 0.01), C.brass, 0.04, -0.62, 0, ch, { amp: 0 }); }
+  // tread boots with little booster nozzles at the heel
+  for (const s of [-1, 1]) { add(cyl(0.11, 0.14, 0.24), C.copper, s * 0.25, -0.3, -0.62, legs[s].ankle, { rx: Math.PI / 2, amp: 0 }); add(cyl(0.07, 0.07, 0.05), C.dark, s * 0.25, -0.3, -0.75, legs[s].ankle, { rx: Math.PI / 2, amp: 0 }); }
+}
+
+// ---------- the set ----------
+const plinth = add(cyl(3.6, 3.85, 0.5, 64), C.base, 0, -0.25, 0, scene, { amp: 0.08, freq: 0.9 });
+const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(80, 50), clay(0xd9c6a3));
+backdrop.position.set(0, 10, -14); backdrop.receiveShadow = true; scene.add(backdrop);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 60), new THREE.MeshStandardMaterial({ color: 0xcdb791, roughness: 1, bumpMap: prints, bumpScale: 0.6 }));
+floor.rotation.x = -Math.PI / 2; floor.position.y = -0.5; floor.receiveShadow = true; scene.add(floor);
+// a few clay pebbles and a dropped bolt on the plinth
+for (let i = 0; i < 12; i++) { const x = (rnd() - 0.5) * 6, z = (rnd() - 0.5) * 6; if (Math.abs(x) < 1.4 && Math.abs(z) < 1.4) continue; add(sphere(0.12 + rnd() * 0.12, 16), [C.rust, C.silver, C.copper][i % 3], x, 0.05, z, pebbles, { amp: 0.04, freq: 4, sy: 0.6 }); }
+
+// ---------- lights ----------
+scene.add(new THREE.HemisphereLight(0xfff3df, 0x6b5a45, 0.75));
+const key = new THREE.DirectionalLight(0xffe2bf, 3.0);
+key.position.set(7, 14, 10); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -10, right: 10, top: 14, bottom: -4, near: 1, far: 50 }); key.shadow.radius = 6; key.shadow.bias = -0.0005; key.shadow.normalBias = 0.03;
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xbfd8ff, 0.8); fill.position.set(-9, 6, 6); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xfff0d0, 1.6); rim.position.set(-4, 10, -10); scene.add(rim);
+
+// =====================================================================
+// The scene: Iggy walks over, picks up a bolt, spins its nut up the thread and drops it in his belt pouch.
+// =====================================================================
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const period = 1.3;
+const STRIDE_SPEED = (2 * 3.25 * Math.sin(0.42)) / (period / 2);
+const START_X = -7.5, STOP_X = -0.6, REACH = -1; // he reaches with his right hand, the side facing the camera
+const GRIP = new THREE.Vector3(0, -0.5, -0.15);   // in the palm, inside the curl of the fingers (they curl towards -z)
+
+// the set is wider for the walk
+plinth.scale.set(2.6, 1, 1.9);
+pebbles.rotation.y = 0;
+for (const m of pebbles.children) m.position.multiplyScalar(2.2);
+
+// ---------- the pose ----------
+const ease = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const S = {
+  phase: 0, k: 0, r: 0, look: 0, clock: 0, flick: 0, yaw: 0, tilt: 0, twist: 0, watch: 0,
+  arm: { [-1]: { rx: 0, rz: 0, el: 0, w: 0 }, [1]: { rx: 0, rz: 0, el: 0, w: 0 } },
+  curl: { [-1]: null, [1]: null },
+};
+function applyPose() {
+  const ph = (S.phase / period) * Math.PI * 2, k = S.k;
+  const d = 1.7 * S.r, lean = 0.85 * S.r + S.tilt;
+  // a two-bone solve for the crouch, so his boots stay flat where they are
+  const a = 1.65, b = 1.7, D = 3.35 - d;
+  const beta = Math.PI - Math.acos(clamp((a * a + b * b - D * D) / (2 * a * b), -1, 1));
+  const alpha = Math.acos(clamp((a * a + D * D - b * b) / (2 * a * D), -1, 1));
+  const bob = Math.cos(ph * 2) * 0.09 - 0.06;
+  for (const side of [-1, 1]) {
+    const p = ph + (side < 0 ? 0 : Math.PI), L = legs[side];
+    const wh = -Math.sin(p) * 0.42 * (S.stride ?? 1) * k - (S.tuck ?? 0) * (side < 0 ? 0.95 : 0.55);
+    const wk = (0.06 + 0.95 * Math.max(0, Math.cos(p)) ** 2 + 0.12 * Math.max(0, -Math.cos(p))) * k * (1 + ((S.stride ?? 1) - 1) * 0.7) + (S.tuck ?? 0) * (side < 0 ? 1.6 : 1.1);
+    L.hip.rotation.x = wh - alpha;
+    L.knee.rotation.x = wk + beta;
+    L.ankle.rotation.x = -(wh + wk) * 0.85 + (Math.sin(p) < -0.6 ? 0.25 * (-Math.sin(p) - 0.6) : 0) * k + (alpha - beta);
+    L.hip.position.y = 3.95 - d + bob * 0.6 * k;
+    // arms: the walk swing (or hanging straight down while he leans), blended with any reach
+    const A = arms[side], q = p + Math.PI, o = S.arm[side];
+    const drx = -Math.sin(q) * 0.38 * k - lean, drz = side * 0.09, del = (-0.18 - 0.22 * Math.max(0, -Math.sin(q))) * k - 0.12 * S.r;
+    A.rotation.set(lerp(drx, o.rx, o.w), 0, lerp(drz, o.rz, o.w));
+    A.userData.elbow.rotation.x = lerp(del, o.el, o.w);
+    const walkCurl = 0.35 + 0.35 * Math.sin(q - 0.5), idleTap = 0.15 + 0.5 * Math.max(0, Math.sin(S.clock * 2.4 + side)) ** 6;
+    for (const F of A.userData.hand.userData.fingers) {
+      let curl = S.curl[side] ?? (walkCurl * k + idleTap * (1 - k));
+      if (side === 1 && S.flick) curl += S.flick * Math.sin(S.clock * 38 - F.i * 1.1);
+      if (F.thumb) {
+        F.f.rotation.z = -F.side * (0.55 - Math.max(0, curl) * 0.3);
+        F.f.rotation.x = 0.15 + Math.max(0, curl) * 0.3;
+        F.tip.rotation.x = 0.3 + Math.max(0, curl) * 0.4;
+      } else {
+        F.f.rotation.x = 0.15 + curl * 0.6;
+        F.tip.rotation.x = 0.45 + curl * 0.9;
+        if (F.end) F.end.rotation.x = 0.35 + curl * 0.75;
+      }
+    }
+  }
+  // the torso leans from the hips, not from the floor
+  const PIV = 4.2;
+  body.rotation.set(lean, Math.sin(ph) * 0.05 * k + S.twist, Math.sin(ph) * 0.035 * k);
+  body.position.set(0, PIV - PIV * Math.cos(lean) - d + bob * k, -PIV * Math.sin(lean));
+  head.rotation.z = Math.sin(ph - 0.6) * 0.05 * k + S.look * 0.12;
+  head.rotation.x = Math.cos(ph * 2 - 0.5) * 0.025 * k + S.look * 0.16 + S.r * 0.15;
+  // watching the camera: turn the helmet so it faces us, as far as a neck could
+  const toCam = Math.max(-1.25, Math.min(1.25, Math.atan2(Math.sin(-iggy.rotation.y - body.rotation.y), Math.cos(-iggy.rotation.y - body.rotation.y))));
+  head.rotation.y = lerp(S.yaw, toCam, S.watch);
+  keepClear();
+  updateHoses();
+}
+/** Never let an arm pass into his body: if one would, nudge its shoulder and elbow by the least that clears it. */
+function keepClear() {
+  iggy.updateMatrixWorld(true);
+  for (const side of [-1, 1]) {
+    if (armIntrusion(side) <= 0) continue;
+    const A = arms[side], el = A.userData.elbow;
+    const x0 = A.rotation.x, z0 = A.rotation.z, e0 = el.rotation.x;
+    const cost = (x, z, e) => { A.rotation.set(x, 0, z); el.rotation.x = e; A.updateMatrixWorld(true); const pen = armIntrusion(side); return pen * 40 + (x - x0) ** 2 + (z - z0) ** 2 + (e - e0) ** 2; };
+    let x = x0, z = z0, e = e0, c = cost(x, z, e);
+    for (let step = 0.12; step > 0.004;) {
+      let moved = false;
+      for (const [i, j, l] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const nx = x + i * step, nz = z + j * step, ne = Math.min(0, e + l * step), nc = cost(nx, nz, ne);
+        if (nc < c) { c = nc; x = nx; z = nz; e = ne; moved = true; }
+      }
+      if (!moved) step /= 2;
+    }
+    A.rotation.set(x, 0, z); el.rotation.x = e; A.updateMatrixWorld(true);
+  }
+}
+
+// ---------- reach solving: find shoulder and elbow angles that put a hand's grip on a point ----------
+function gripWorld(side) { return GRIP.clone().applyMatrix4(arms[side].userData.hand.matrixWorld); }
+/** how far an arm sinks into his chest or belly, summed over points down the elbow and forearm (0 when clear) */
+const _inv = new THREE.Matrix4(), _v = new THREE.Vector3();
+function armIntrusion(side) {
+  const el = arms[side].userData.elbow;
+  _inv.copy(body.matrixWorld).invert();
+  let pen = 0;
+  for (const [y, rad] of [[0, 0.3], [-0.45, 0.44], [-0.85, 0.44], [-1.3, 0.4], [-1.65, 0.25], [-2.3, 0.3]]) { // elbow, forearm (with its thickness), wrist, hand
+    _v.set(0, y, 0).applyMatrix4(el.matrixWorld).applyMatrix4(_inv);
+    if (_v.y > 5.28 && _v.y < 7.8 + rad) {                                              // the chest, using its real shape
+      const [w, d] = chestWD(_v.y), q = Math.pow(Math.abs(_v.x) / (w + rad * 0.6), CHEST_N) + Math.pow(Math.abs(_v.z) / (d + rad), CHEST_N);
+      if (q < 1) pen += (1 - q) * 0.6;
+    }
+    const r = Math.hypot(_v.x, _v.z), R = 1.32 + rad * 0.8;                     // waist, belt and briefs
+    if (r < R && _v.y > 3.6 && _v.y < 5.3) pen += Math.min(R - r, _v.y - 3.6, 5.3 - _v.y);
+  }
+  return pen;
+}
+function solveArm(side, target) {
+  const A = arms[side], el = A.userData.elbow;
+  iggy.updateMatrixWorld(true);
+  const score = (rx, rz, e) => { A.rotation.set(rx, 0, rz); el.rotation.x = e; A.updateMatrixWorld(true); return gripWorld(side).distanceTo(target) + armIntrusion(side) * 6; };
+  const cands = [];
+  for (let rx = -2.8; rx <= 0.61; rx += 0.17) for (let rz = -1.3; rz <= 1.31; rz += 0.13) for (let e = -2.4; e <= 0.001; e += 0.15) cands.push([score(rx, rz, e), rx, rz, e]);
+  cands.sort((a, b) => a[0] - b[0]);
+  let best = null;
+  for (const c of cands.slice(0, 10)) { // refine the ten best starting points, keep the best result
+    let [d, x0, z0, e0] = c;
+    for (let step = 0.08; step > 0.002;) {
+      let moved = false;
+      for (const [i, j, l] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const x = x0 + i * step, z = z0 + j * step, e = Math.min(0, e0 + l * step), dd = score(x, z, e);
+        if (dd < d) { d = dd; x0 = x; z0 = z; e0 = e; moved = true; }
+      }
+      if (!moved) step /= 2;
+    }
+    if (!best || d < best[0]) best = [d, x0, z0, e0];
+  }
+  A.rotation.set(best[1], 0, best[2]); el.rotation.x = best[3]; A.updateMatrixWorld(true);
+  return { rx: best[1], rz: best[2], el: best[3], err: gripWorld(side).distanceTo(target), clip: armIntrusion(side) };
+}
+
+// =====================================================================
+// The playground level: a felt course with the game's own controls and movement (src/app/game/moves.ts), scaled to this model.
+// Run, jump, double jump, duck, wall slide and kick, ledge hang and climb, ride moving platforms, collect breadboards.
+// =====================================================================
+const U = 0.08;                                   // world units per game pixel
+const RUN_V = 250 * U, GRAV = 1500 * U, JUMP_V = 620 * U, DOUBLE = 0.92;
+const SPRINT_AFTER = 0.5, SPRINT_RAMP = 0.6, SPRINT_BOOST = 0.35, CRAWL = 0.4;
+const JUMP_BUFFER = 0.12, COYOTE = 0.1, SHORT_HOP_SPEED = 200 * U, SHORT_HOP = 0.55;
+const WALL_SLIDE_V = 160 * U, WALL_COYOTE = 0.09, CLIMB_TIME = 0.42, HANG_AUTO = 0.3, HANG_KICK_GRACE = 0.15;
+const HALF_W = 1.6, BODY_HT = 10.4, DUCK_HT = 7.0, HANG_REACH = 11.0;
+const LEVEL = { x0: -10, x1: 640, top: 70, killY: -18 };
+
+// ---------- the set ----------
+plinth.visible = false; pebbles.visible = false; backdrop.visible = false; floor.visible = false;
+scene.background = new THREE.Color(0xd8c7a6);
+{ const back = new THREE.Mesh(new THREE.PlaneGeometry(900, 160), clay(0xc9b28a, { map: stainTexture(0.5) })); back.position.set(315, 40, -16); back.receiveShadow = true; scene.add(back); }
+{ const pit = new THREE.Mesh(new THREE.PlaneGeometry(900, 60), clay(0x5a4632)); pit.rotation.x = -Math.PI / 2; pit.position.set(315, -14, 0); pit.receiveShadow = true; scene.add(pit); }
+const solids = [], movers = [], spikes = [], boards = [], flags = [];
+/** a felt block: solid to Iggy, stitched round its front face; returned so moving ones can be moved */
+function block(x0, x1, y0, y1, color, depth = 12) {
+  const w = x1 - x0, h = y1 - y0, g = new THREE.Group(); g.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); scene.add(g);
+  add(box(w, h, depth, Math.min(0.6, w / 4, h / 4)), clay(color, { map: stainTexture(0.6) }), 0, 0, 0, g, { amp: 0.04, freq: 0.5 });
+  if (w > 1.2 && h > 1.2) stitchRect(0, 0, depth / 2 + 0.05, w - 0.5, h - 0.5, g, C.threadDark);
+  const b = { x0, x1, y0, y1, g }; solids.push(b); return b;
+}
+const GROUND = 0xa88b62, WOOD = 0x8f6b45, BRICK = 0x9c5a3a, STONE = 0x7d837f, TEAL = 0x6b8f80, MUSTARD = 0xa38a4e;
+const ground = (x0, x1) => block(x0, x1, -8, 0, GROUND, 14);
+/** a platform that slides back and forth between two points */
+function mover(x0, x1, y0, y1, dx, dy, period, color = TEAL, t0 = 0) { const b = block(x0, x1, y0, y1, color); Object.assign(b, { ox: x0, oy: y0, ax: dx, ay: dy, period, t: t0, vx: 0, vy: 0, moving: true }); movers.push(b); return b; }
+/** a row of felt spikes: touching them sends him back to the last flag */
+function spikeRow(x0, x1, y) {
+  const n = Math.round((x1 - x0) / 1.6);
+  for (let i = 0; i < n; i++) add(new THREE.ConeGeometry(0.7, 1.9, 10), clay(0x8c3a2b), x0 + 0.8 + i * 1.6, y + 0.95, 0, scene, { amp: 0.02 });
+  spikes.push({ x0, x1, y0: y, y1: y + 1.6 });
+}
+/** a breadboard to collect: a green felt chip with gold pins, turning slowly */
+function board(x, y) {
+  const g = new THREE.Group(); g.position.set(x, y, 0); scene.add(g);
+  add(box(1.8, 1.2, 0.25, 0.08), clay(0x3f8f4e), 0, 0, 0, g, { amp: 0 });
+  for (let i = 0; i < 5; i++) for (const yy of [-0.75, 0.75]) add(box(0.12, 0.3, 0.08, 0.02), clay(0xc9a43c, { emissive: 0x6a4a00, emissiveIntensity: 0.4 }), -0.6 + i * 0.3, yy, 0, g, { amp: 0 });
+  add(box(0.6, 0.45, 0.32, 0.04), C.dark, 0.2, 0.05, 0, g, { amp: 0 });
+  boards.push({ x, y, g, got: false });
+}
+/** a checkpoint flag */
+function flag(x) {
+  const g = new THREE.Group(); g.position.set(x, 0, -3); scene.add(g);
+  add(cyl(0.12, 0.12, 9), C.silver, 0, 4.5, 0, g, { amp: 0 });
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.2, 6, 3), clay(0xc0643a)); cloth.position.set(1.7, 7.6, 0); cloth.material.side = THREE.DoubleSide; g.add(cloth);
+  flags.push({ x, g, cloth, on: false });
+}
+
+// 1. start: a crate to hop, and a low beam to duck under
+ground(-10, 92); block(-14, -10, 0, 60, STONE, 16);
+block(28, 34, 0, 5, TEAL);
+block(50, 64, 8.2, 60, BRICK, 10);                 // the beam: duck (↓) to crawl under it
+board(20, 9); board(57, 3.2); board(78, 7);
+// 2. a gap to jump, then a wide one that needs the double jump
+ground(104, 152); board(98, 13);
+block(160, 176, 14, 16, WOOD); board(168, 20);
+ground(176, 204); flag(186);
+board(216, 22);
+ground(232, 340);                                  // (runs on under the shaft)
+// 3. the wall-kick shaft: in under the left wall, kick up between the two, catch the top of the right one and climb over
+block(320, 325, 12.5, 60, STONE, 10);              // left wall of the shaft (walk under it); a narrow shaft, so each kick gains height
+block(332, 340, 0, 44, STONE, 12);                 // the tall wall: kick up, catch its top edge, climb over
+board(328.5, 26); board(336, 48);
+ground(340, 362); flag(350);
+// 4. moving platforms over a long pit, then a high ledge to catch from the lift
+mover(366, 376, 5, 6.5, 22, 0, 4.2);
+mover(404, 412, 5, 6.5, 0, 16, 4.2, MUSTARD, 2.1);   // (in step: at the bottom just as the first platform reaches its far end)
+block(420, 470, -8, 20, WOOD, 14);                 // catch this ledge from the top of the lift
+board(386, 14); board(408, 27);
+// 5. spikes along the floor, shelves above
+ground(470, 600); flag(476);
+spikeRow(492, 508, 0); block(494, 506, 10, 12, BRICK); board(500, 16);
+spikeRow(522, 546, 0); block(526, 532, 12, 14, WOOD); block(538, 544, 18, 20, WOOD); board(541, 24);
+// 6. the exit portal
+const portal = new THREE.Group(); portal.position.set(588, 7, -1); scene.add(portal);
+add(torus(5.2, 0.9), clay(0xc9a43c, { emissive: 0x7a4f00, emissiveIntensity: 0.5 }), 0, 0, 0, portal, { amp: 0.02 });
+{ const glow = new THREE.Mesh(new THREE.CircleGeometry(4.4, 40), new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.75 })); portal.add(glow); }
+const portalLight = new THREE.PointLight(0xffd27a, 30, 30); portalLight.position.set(588, 8, 4); scene.add(portalLight);
+block(600, 606, 0, 60, STONE, 16); ground(600, 640);
+
+// ---------- Iggy rides on an actor (position and facing) and a spin group (for the double-jump flip) ----------
+scene.remove(iggy);
+const actor = new THREE.Group(); scene.add(actor);
+const spin = new THREE.Group(); spin.position.y = 5; actor.add(spin);
+spin.add(iggy); iggy.position.set(0, -5, 0); iggy.rotation.set(0, 0, 0);
+
+// ---------- input: the game's default keys ----------
+const KEYS = { left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], jump: ['Space', 'ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], up: ['ArrowUp', 'KeyW'] };
+const held = new Set();
+const isDown = (a) => KEYS[a].some((k) => held.has(k));
+let jumpPressed = false, jumpReleased = false;
+addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLButtonElement) return;
+  if (Object.values(KEYS).flat().includes(e.code)) e.preventDefault();
+  if (!e.repeat && KEYS.jump.includes(e.code)) jumpPressed = true;
+  held.add(e.code);
+});
+addEventListener('keyup', (e) => { held.delete(e.code); if (KEYS.jump.includes(e.code) && !isDown('jump')) jumpReleased = true; });
+addEventListener('blur', () => held.clear());
+
+// ---------- the physics, as in the game ----------
+const START = { x: 6, y: 0 };
+const ME = {
+  x: START.x, y: START.y, vx: 0, vy: 0, facing: 1, onGround: true, on: null, ducking: false, jumps: 1, coyote: 0, buffer: 0,
+  holdT: 0, mode: 'move', wallDir: 0, wallCoyote: 0, lockT: 0, regrabT: 0, ledge: null, hangT: 0, climbT: 0, climbFrom: null, climbTo: null,
+  flipT: 0, landT: 0, kickGrace: 0, kickDir: 0, respawn: { ...START }, hurtT: 0,
+};
+const GAME = { boards: 0, time: 0, deaths: 0, done: false };
+const hits = (x, y, h) => solids.find((b) => x + HALF_W > b.x0 && x - HALF_W < b.x1 && y + h > b.y0 && y < b.y1);
+function moveAxis(dx, dy, h) {
+  ME.x += dx;
+  let b = hits(ME.x, ME.y, h);
+  if (b) { ME.x = dx > 0 ? b.x0 - HALF_W - 1e-4 : b.x1 + HALF_W + 1e-4; ME.vx = 0; }
+  ME.y += dy;
+  b = hits(ME.x, ME.y, h);
+  if (b) {
+    if (dy < 0) { ME.y = b.y1 + 1e-4; if (!ME.onGround && ME.vy < -30) ME.landT = 0.14; ME.onGround = true; ME.on = b; ME.jumps = 1; ME.vy = 0; }
+    else { ME.y = b.y0 - h - 1e-4; ME.vy = 0; }
+  }
+}
+/** the block beside him (dir -1 left, +1 right) within `reach`, whose side overlaps the given height band */
+const beside = (dir, reach, yLo, yHi) => solids.find((b) => {
+  const gap = dir > 0 ? b.x0 - (ME.x + HALF_W) : (ME.x - HALF_W) - b.x1;
+  return gap > -0.08 && gap < reach && yHi > b.y0 + 0.2 && yLo < b.y1 - 0.2;
+});
+function jump(v) { ME.vy = v; ME.onGround = false; ME.on = null; ME.coyote = 0; ME.buffer = 0; }
+function respawn() {
+  Object.assign(ME, { x: ME.respawn.x, y: ME.respawn.y, vx: 0, vy: 0, mode: 'move', onGround: true, on: null, hurtT: 0.6, flipT: 0 });
+  GAME.deaths++; announce('Back to the last flag.');
+}
+function stepMovers(dt) {
+  for (const b of movers) {
+    b.t += dt; const s = 0.5 - 0.5 * Math.cos((b.t / b.period) * Math.PI * 2);
+    const nx = b.ox + b.ax * s, ny = b.oy + b.ay * s, w = b.x1 - b.x0, h = b.y1 - b.y0;
+    b.vx = (nx - b.x0) / dt; b.vy = (ny - b.y0) / dt;
+    b.x0 = nx; b.x1 = nx + w; b.y0 = ny; b.y1 = ny + h; b.g.position.set(nx + w / 2, ny + h / 2, 0);
+  }
+}
+function step(dt) {
+  if (GAME.done) return;
+  GAME.time += dt;
+  stepMovers(dt);
+  if (ME.onGround && ME.on?.moving) { ME.x += ME.on.vx * dt; ME.y = ME.on.y1 + 1e-4; } // ride the platform
+  const L = isDown('left'), R = isDown('right'), D = isDown('down'), dir = (R ? 1 : 0) - (L ? 1 : 0);
+  if (jumpPressed) { ME.buffer = JUMP_BUFFER; jumpPressed = false; }
+  ME.buffer = Math.max(0, ME.buffer - dt); ME.lockT = Math.max(0, ME.lockT - dt); ME.regrabT = Math.max(0, ME.regrabT - dt);
+  ME.landT = Math.max(0, ME.landT - dt); ME.flipT = Math.max(0, ME.flipT - dt); ME.kickGrace = Math.max(0, ME.kickGrace - dt); ME.hurtT = Math.max(0, ME.hurtT - dt);
+
+  if (ME.mode === 'hang') { // hanging from a ledge by his hands
+    ME.vx = ME.vy = 0; ME.hangT += dt;
+    const b = ME.ledge.b; ME.y = b.y1 - HANG_REACH; ME.x = ME.ledge.dir > 0 ? b.x0 - HALF_W - 1e-4 : b.x1 + HALF_W + 1e-4; // (stays with a moving ledge)
+    const toward = dir === ME.ledge.dir, away = dir === -ME.ledge.dir;
+    if ((isDown('up') && ME.hangT > 0.12) || (toward && ME.hangT > HANG_AUTO) || (ME.buffer > 0 && !away)) {
+      ME.buffer = 0; ME.mode = 'climb'; ME.climbT = 0;
+      ME.climbFrom = { x: ME.x, y: ME.y }; ME.climbTo = { x: ME.ledge.dir > 0 ? b.x0 + HALF_W + 0.4 : b.x1 - HALF_W - 0.4, y: b.y1 + 1e-3 };
+    } else if (ME.buffer > 0 && away) {
+      ME.buffer = 0; ME.mode = 'move'; ME.facing = -ME.ledge.dir; ME.vx = -ME.ledge.dir * RUN_V; jump(JUMP_V * 0.9); ME.lockT = 0.15; ME.jumps = 1; ME.regrabT = 0.3;
+    } else if (D || away) {
+      ME.mode = 'move'; ME.regrabT = 0.4; if (away) { ME.kickGrace = HANG_KICK_GRACE; ME.kickDir = -ME.ledge.dir; }
+    }
+    return;
+  }
+  if (ME.mode === 'climb') {
+    ME.climbT += dt; const u = Math.min(1, ME.climbT / CLIMB_TIME), e = u * u * (3 - 2 * u);
+    ME.x = lerp(ME.climbFrom.x, ME.climbTo.x, Math.max(0, Math.min(1, e * 1.4 - 0.4)));
+    ME.y = lerp(ME.climbFrom.y, ME.climbTo.y, Math.min(1, e * 1.3));
+    if (u >= 1) { ME.mode = 'move'; ME.onGround = true; ME.on = ME.ledge.b; ME.jumps = 1; ME.vy = 0; ME.landT = 0.12; }
+    return;
+  }
+
+  // running, sprinting, ducking
+  ME.ducking = ME.onGround && D;
+  if (!ME.ducking && ME.onGround && hits(ME.x, ME.y, BODY_HT)) ME.ducking = true; // (no room to stand)
+  ME.holdT = dir ? ME.holdT + dt : 0;
+  const sprint = 1 + SPRINT_BOOST * Math.min(1, Math.max(0, (ME.holdT - SPRINT_AFTER) / SPRINT_RAMP));
+  const target = dir * RUN_V * (ME.ducking ? CRAWL : sprint);
+  if (ME.lockT <= 0) { ME.vx += (target - ME.vx) * Math.min(1, dt * (ME.onGround ? 14 : 6)); if (dir) ME.facing = dir; }
+  // jumping: ground (with coyote time), wall kick, double jump
+  if (ME.onGround) ME.coyote = COYOTE; else ME.coyote = Math.max(0, ME.coyote - dt);
+  ME.wallCoyote = Math.max(0, ME.wallCoyote - dt);
+  if (ME.buffer > 0 && !(ME.ducking && hits(ME.x, ME.y, BODY_HT))) {
+    if (ME.coyote > 0) jump(JUMP_V);
+    else if (ME.wallCoyote > 0 || ME.kickGrace > 0) { const away = ME.kickGrace > 0 ? ME.kickDir : -ME.wallDir; ME.facing = away; ME.vx = away * RUN_V * 1.05; jump(JUMP_V * 0.95); ME.lockT = 0.18; ME.jumps = 1; ME.wallCoyote = 0; ME.kickGrace = 0; }
+    else if (ME.jumps > 0) { ME.jumps--; jump(JUMP_V * DOUBLE); ME.flipT = 0.5; }
+  }
+  if (jumpReleased) { if (ME.vy > SHORT_HOP_SPEED) ME.vy *= SHORT_HOP; jumpReleased = false; }
+  ME.vy -= GRAV * dt;
+  const h = ME.ducking ? DUCK_HT : BODY_HT;
+  const wasGround = ME.onGround; ME.onGround = false;
+  moveAxis(ME.vx * dt, ME.vy * dt, h);
+  if (!ME.onGround) ME.on = null;
+  if (!ME.onGround && wasGround && ME.vy <= 0) ME.coyote = COYOTE;
+  // walls: slide down one he's pressing into; and catch ledges generously, as the game does
+  ME.wallDir = 0;
+  if (!ME.onGround) {
+    const want = dir || (Math.abs(ME.vx) > 2 ? Math.sign(ME.vx) : 0) || ME.facing;
+    const handY = ME.y + HANG_REACH;
+    const ledgeB = ME.vy < 4 && ME.regrabT <= 0 ? beside(want, 0.7, handY - 1.8, handY + 1.2) : null;
+    if (ledgeB && handY > ledgeB.y1 - 1.8 && handY < ledgeB.y1 + 1.2 && !hits(want > 0 ? ledgeB.x0 + HALF_W + 0.5 : ledgeB.x1 - HALF_W - 0.5, ledgeB.y1 + 0.05, BODY_HT) && ledgeB.y1 < LEVEL.top - 2) {
+      ME.mode = 'hang'; ME.hangT = 0; ME.ledge = { b: ledgeB, dir: want }; ME.vx = ME.vy = 0; ME.facing = want;
+      ME.y = ledgeB.y1 - HANG_REACH; ME.x = want > 0 ? ledgeB.x0 - HALF_W - 1e-4 : ledgeB.x1 + HALF_W + 1e-4;
+      announce('Hanging on. Up or toward the wall climbs, down drops.');
+      return;
+    }
+    if (dir) {
+      const b = beside(dir, 0.06, ME.y, ME.y + h);
+      if (b) { ME.wallDir = dir; ME.wallCoyote = WALL_COYOTE; if (ME.vy < -WALL_SLIDE_V) ME.vy = -WALL_SLIDE_V; }
+    }
+  }
+  // spikes, falling into a pit, breadboards, flags and the exit
+  if (ME.y < LEVEL.killY || (ME.hurtT <= 0 && spikes.some((s) => ME.x + HALF_W * 0.7 > s.x0 && ME.x - HALF_W * 0.7 < s.x1 && ME.y < s.y1 && ME.y + h > s.y0))) { respawn(); return; }
+  for (const b of boards) if (!b.got && Math.abs(b.x - ME.x) < 2.2 && b.y > ME.y - 1 && b.y < ME.y + h + 1) {
+    b.got = true; b.g.visible = false; GAME.boards++; announce(`Breadboard! ${GAME.boards} of ${boards.length}.`);
+  }
+  for (const f of flags) if (!f.on && ME.x > f.x - 1) { f.on = true; ME.respawn = { x: f.x, y: 0.01 }; f.cloth.material = clay(0x6b8f80); announce('Checkpoint.'); }
+  if (Math.abs(ME.x - 588) < 3 && ME.y < 12) finish();
+}
+
+// ---------- posing the model from the physics ----------
+const FACE = 1.15;
+let yaw = FACE;
+const armTo = (side, rx, rz, el, w, k) => { const a = S.arm[side]; a.rx = lerp(a.rx, rx, k); a.rz = lerp(a.rz, rz, k); a.el = lerp(a.el, el, k); a.w = lerp(a.w, w, k); };
+function poseFromPhysics(dt) {
+  S.clock += dt;
+  const k = Math.min(1, dt * 12), speed = Math.abs(ME.vx - (ME.onGround && ME.on?.moving ? ME.on.vx : 0));
+  let tuck = 0, r = 0, run = 0;
+  yaw += (ME.facing * FACE - yaw) * Math.min(1, dt * 14);
+  if (ME.mode === 'hang') {
+    yaw = ME.ledge.dir * Math.PI / 2;
+    for (const side of [-1, 1]) { armTo(side, -3.0, side * -0.12, -0.12, 1, Math.min(1, dt * 25)); S.curl[side] = 0.85; }
+    tuck = 0.25 + 0.2 * Math.sin(S.clock * 9) * Math.max(0, 1 - ME.hangT / 0.7);
+  } else if (ME.mode === 'climb') {
+    const u = Math.min(1, ME.climbT / CLIMB_TIME);
+    yaw = ME.ledge.dir * Math.PI / 2;
+    for (const side of [-1, 1]) armTo(side, lerp(-3.0, -0.3, u), 0, lerp(-0.1, -1.4, u), 1, Math.min(1, dt * 20));
+    r = 0.5 * Math.sin(Math.PI * u); tuck = 0.6 * (1 - u);
+  } else if (!ME.onGround) {
+    const sliding = ME.wallDir !== 0;
+    tuck = sliding ? 0.35 : ME.vy > 0 ? 0.75 : 0.35;
+    for (const side of [-1, 1]) {
+      if (sliding) armTo(side, -1.75, 0, -0.5, 1, k); else armTo(side, -0.6 - (ME.vy > 0 ? 0.4 : 0), side * 0.35, -0.6, 1, k);
+      S.curl[side] = sliding ? -0.1 : 0.3;
+    }
+    if (sliding) yaw = ME.wallDir * Math.PI / 2;
+  } else {
+    run = Math.min(1, speed / (RUN_V * 0.6));
+    for (const side of [-1, 1]) { armTo(side, 0, 0, 0, 0, k); S.curl[side] = null; }
+    r = ME.ducking ? 0.55 : ME.landT > 0 ? 0.3 * (ME.landT / 0.14) : 0;
+  }
+  S.k += (run - S.k) * Math.min(1, dt * 10);
+  S.stride = 1 + 0.65 * Math.min(1, speed / RUN_V);
+  const strideLen = 2 * 2 * 3.25 * Math.sin(0.42 * S.stride);
+  if (ME.onGround && ME.mode === 'move') S.phase += dt * period * Math.max(speed, 0.0001) / strideLen;
+  S.r += (r - S.r) * Math.min(1, dt * 16);
+  S.tuck = (S.tuck ?? 0) + (tuck - (S.tuck ?? 0)) * Math.min(1, dt * 12);
+  S.tilt = ME.onGround && ME.mode === 'move' ? -0.04 * run : 0;
+  S.yaw = 0; S.look = 0;
+  actor.position.set(ME.x, ME.y, 0); actor.rotation.y = yaw; spin.rotation.x = ME.flipT > 0 ? (1 - ME.flipT / 0.5) * Math.PI * 2 : 0;
+  actor.visible = ME.hurtT <= 0 || Math.floor(ME.hurtT * 12) % 2 === 0; // (blinks after a respawn)
+  actor.updateMatrixWorld(true);
+  applyPose();
+  // the level's own motion: boards turn, flags ripple, the portal shimmers
+  for (const b of boards) if (!b.got) { b.g.rotation.y = S.clock * 1.6; b.g.position.y = b.y + Math.sin(S.clock * 2 + b.x) * 0.3; }
+  for (const f of flags) f.cloth.rotation.y = Math.sin(S.clock * 3 + f.x) * 0.25;
+  portal.rotation.z = S.clock * 0.4;
+}
+
+// ---------- camera and light follow him ----------
+const cam = new THREE.PerspectiveCamera(36, W / H, 0.1, 500);
+const camAt = new THREE.Vector3(ME.x, 12, 0);
+key.shadow.camera.left = -34; key.shadow.camera.right = 34; key.shadow.camera.top = 34; key.shadow.camera.bottom = -14; key.shadow.camera.updateProjectionMatrix();
+scene.add(key.target);
+function follow(dt) {
+  camAt.x += (clamp(ME.x + ME.facing * 6, LEVEL.x0 + 28, LEVEL.x1 - 40) - camAt.x) * Math.min(1, dt * 3);
+  camAt.y += (clamp(ME.y + 8, 11, LEVEL.top - 14) - camAt.y) * Math.min(1, dt * 3);
+  cam.position.set(camAt.x + 5, camAt.y + 5, 52); cam.lookAt(camAt.x, camAt.y, 0);
+  key.position.set(ME.x + 14, ME.y + 30, 22); key.target.position.set(ME.x, ME.y, 0);
+}
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
+
+// ---------- page: buttons, HUD, announcements, the finish ----------
+hint.textContent = '← → / A D run (hold to sprint) · Space ↑ W jump, again in the air to double jump · ↓ S duck · press into a wall to slide, jump to kick off · grab ledges: ↑ climbs, ↓ drops';
+hint.style.maxWidth = '92vw'; hint.style.textAlign = 'center';
+const css = document.createElement('style');
+css.textContent = `.t{font:600 15px system-ui;padding:.55rem .9rem;border-radius:999px;border:2px solid #2c2a2a;background:#fff8ea;color:#2c2a2a;cursor:pointer}
+.t[aria-pressed=true]{background:#2c2a2a;color:#fff8ea}.t:focus-visible{outline:3px solid #c4703d;outline-offset:3px}
+.hud{position:fixed;top:1rem;right:1rem;margin:0;padding:.5rem .9rem;border-radius:12px;background:#2c2a2aee;color:#fff8ea;font:600 16px system-ui;display:flex;gap:1rem;z-index:1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.done{position:fixed;inset:0;display:grid;place-items:center;background:#2c2a2a99;z-index:2}
+.done div{background:#fff8ea;color:#2c2a2a;border-radius:16px;padding:1.5rem 2rem;font:16px system-ui;text-align:center;max-width:90vw}
+.done h2{margin:0 0 .5rem;font-size:1.6rem}
+@media (forced-colors:active){.t,.hud,.done div{border:2px solid CanvasText}.t[aria-pressed=true]{background:Highlight;color:HighlightText}}`;
+document.head.appendChild(css);
+const ui = document.createElement('div'); ui.style.cssText = 'position:fixed;top:1rem;left:1rem;display:flex;gap:.5rem;z-index:1';
+let stepped = false;
+const mk = (label, fn, pressed) => { const b = document.createElement('button'); b.className = 't'; b.type = 'button'; b.textContent = label; if (pressed !== undefined) b.setAttribute('aria-pressed', String(pressed)); b.addEventListener('click', () => { fn(b); b.blur(); }); ui.appendChild(b); return b; };
+mk('Stop-motion look (12 fps)', (b) => { stepped = !stepped; b.setAttribute('aria-pressed', String(stepped)); }, false);
+mk('Restart level', () => restart());
+document.body.appendChild(ui);
+const hud = document.createElement('p'); hud.className = 'hud'; document.body.appendChild(hud);
+const live = document.createElement('p'); live.className = 'sr'; live.setAttribute('role', 'status'); document.body.appendChild(live);
+function announce(t) { live.textContent = ''; setTimeout(() => (live.textContent = t), 30); }
+const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+let lastHud = '';
+function drawHud() { const t = `Breadboards ${GAME.boards}/${boards.length} · ${fmt(GAME.time)}`; if (t !== lastHud) { lastHud = t; hud.textContent = t; } }
+let doneBox = null;
+function finish() {
+  GAME.done = true;
+  doneBox = document.createElement('div'); doneBox.className = 'done';
+  doneBox.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="done-title"><h2 id="done-title">Level complete!</h2><p>Time ${fmt(GAME.time)} · Breadboards ${GAME.boards} of ${boards.length} · Back to a flag ${GAME.deaths} time${GAME.deaths === 1 ? '' : 's'}</p><button class="t" type="button">Play again</button></div>`;
+  doneBox.querySelector('button').addEventListener('click', () => restart());
+  document.body.appendChild(doneBox); doneBox.querySelector('button').focus();
+  announce(`Level complete in ${fmt(GAME.time)}, with ${GAME.boards} of ${boards.length} breadboards.`);
+}
+function restart() {
+  doneBox?.remove(); doneBox = null;
+  Object.assign(GAME, { boards: 0, time: 0, deaths: 0, done: false });
+  for (const b of boards) { b.got = false; b.g.visible = true; }
+  for (const f of flags) { f.on = false; f.cloth.material = clay(0xc0643a); }
+  Object.assign(ME, { x: START.x, y: START.y, vx: 0, vy: 0, mode: 'move', onGround: true, on: null, respawn: { ...START }, hurtT: 0, flipT: 0 });
+  renderer.domElement.focus();
+}
+renderer.domElement.setAttribute('role', 'application');
+renderer.domElement.setAttribute('aria-label', 'Playground level: felt Iggy runs a felt course from left to right. Arrow keys or A and D run, Space, Up or W jumps and double jumps, Down or S ducks. Press into walls to slide and kick off, grab ledges and climb. Collect breadboards, pass flags, and reach the glowing exit portal.');
+renderer.domElement.tabIndex = 0;
+
+// ---------- loop: fixed-step physics, posed every frame (or 12 times a second for the stop-motion look) ----------
+const clock = new THREE.Clock();
+let acc = 0, poseAcc = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  acc += dt;
+  while (acc >= 1 / 120) { step(1 / 120); acc -= 1 / 120; }
+  poseAcc += dt;
+  if (!stepped || poseAcc >= 1 / 12) { poseFromPhysics(stepped ? poseAcc : dt); poseAcc = 0; }
+  follow(dt); drawHud();
+  renderer.render(scene, cam);
+});
+document.title = 'Iggy playground';
+</script>
+</body>
+</html>
