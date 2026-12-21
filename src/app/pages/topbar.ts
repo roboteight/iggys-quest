@@ -40,9 +40,10 @@ export interface Chapter { id: string; label: string }
     @keyframes toast-in { from { opacity: 0; translate: 0 .5rem; } }
     @media (prefers-reduced-motion: reduce) { .bubble { animation: none; } }
     .corner.still .bubble { animation: none; }
-    /* Music pulses (three times) while it is switched on but the title song isn't playing yet: press here for sound */
-    .music-btn.pulse { animation: music-pulse 1.5s ease-out 3; }
-    @keyframes music-pulse { 0% { box-shadow: 0 0 0 0 rgb(255 179 71 / .75), 0 .5rem 1.5rem rgb(0 0 0 / .4); } 100% { box-shadow: 0 0 0 16px rgb(255 179 71 / 0), 0 .5rem 1.5rem rgb(0 0 0 / .4); } }
+    /* Music pulses while it is switched on but the title song isn't playing yet: press here for sound. It keeps on until then
+       (the Motion button beside it stops it, as WCAG 2.2.2 asks), with a rest between pulses. */
+    .music-btn.pulse { animation: music-pulse 2.4s ease-out infinite; }
+    @keyframes music-pulse { 0% { box-shadow: 0 0 0 0 rgb(255 179 71 / .75), 0 .5rem 1.5rem rgb(0 0 0 / .4); } 65%, 100% { box-shadow: 0 0 0 16px rgb(255 179 71 / 0), 0 .5rem 1.5rem rgb(0 0 0 / .4); } }
     @media (prefers-reduced-motion: reduce) { .music-btn.pulse { animation: none; } }
     .corner.still .music-btn.pulse { animation: none; }
     @media (forced-colors: active) { .bubble { background: Canvas; color: CanvasText; border: 1px solid CanvasText; box-shadow: none; } .bubble::after { display: none; } }
