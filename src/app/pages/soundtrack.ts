@@ -31,7 +31,10 @@ interface Group {
     h1:focus { outline: none; }
     .lede { margin: 1rem 0 0; max-width: 52ch; }
     .by { margin: .6rem 0 0; font: 700 .95rem/1.3 var(--body); letter-spacing: .18em; text-transform: uppercase; color: var(--ember); }
-    .support { margin-top: 3rem; padding: 1.6rem 1.8rem; border: 2px solid var(--fire); border-radius: 22px; background: linear-gradient(135deg, rgb(255 122 26 / .14), rgb(12 18 36 / .6)); }
+    /* the intro on the left, and the support box across from it on the right (under it on narrow screens) */
+    .head { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 2rem 3rem; align-items: center; }
+    @media (max-width: 56rem) { .head { grid-template-columns: 1fr; } }
+    .support { margin-top: 0; padding: 1.6rem 1.8rem; border: 2px solid var(--fire); border-radius: 22px; background: linear-gradient(135deg, rgb(255 122 26 / .14), rgb(12 18 36 / .6)); }
     .support h2 { font-size: clamp(2rem, 4vw, 2.8rem); }
     .support p { margin: .7rem 0 1.1rem; max-width: 60ch; }
     .support ul { list-style: none; display: flex; flex-wrap: wrap; gap: .7rem; margin: 0; padding: 0; }
@@ -49,10 +52,13 @@ interface Group {
   template: `
     <app-topbar [music]="false" />
     <main>
+      <div class="head">
+      <div class="intro">
       <p class="kicker">Listen</p>
       <h1 tabindex="-1" appFocusOnLoad class="chrome">Soundtrack</h1>
       <p class="lede">{{ songCount }} songs carry Iggy home: a title song, a level song and a boss song for each of his worlds, and six more for the Portal Run. Funky, odd-metered jam-rock with shredding guitar, sudden turns and gritty industrial synths.</p>
       <p class="by">Music by {{ artist }}</p>
+      </div>
 
       @if (stores.length) {
         <section class="support" aria-labelledby="support-h">
@@ -65,6 +71,7 @@ interface Group {
           </ul>
         </section>
       }
+      </div>
 
       <ol class="worlds">
         @for (g of groups(); track g.id) {
