@@ -159,7 +159,7 @@ export const SOUNDTRACK_ARTIST = 'ChrisSimari';
 /** Where the soundtrack is for sale, for players who'd like to support the game. A link with no address yet is left off
  *  the soundtrack page, and the page leaves out its support section until at least one has one. */
 export const SOUNDTRACK_STORES: { name: string; url: string }[] = [
-  { name: 'YouTube Music', url: '' },
-  { name: 'Apple Music', url: '' },
+  { name: 'YouTube Music', url: 'https://music.youtube.com/playlist?list=OLAK5uy_n1neqwwb1-1v9EywAs78I8Tnua7qlDfpE' },
+  { name: 'Apple Music', url: 'https://music.apple.com/us/album/iggys-quest-original-video-game-soundtrack/6850007290' },
   { name: 'Spotify', url: '' },
 ];
