@@ -52,7 +52,7 @@ export class Sfx {
   }
 
   /** Short burst of band-passed noise: the "tick" of small metal bits hitting each other. */
-  private tick(freq: number, dur: number, gain: number, delay = 0) {
+  private tick(freq: number, dur: number, gain: number, delay = 0, filter: BiquadFilterType = 'bandpass') {
     const ctx = this.ensure();
     if (!ctx) return;
     const t0 = ctx.currentTime + delay;
@@ -63,9 +63,9 @@ export class Sfx {
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
+    bp.type = filter;
     bp.frequency.value = freq;
-    bp.Q.value = 6;
+    if (filter === 'bandpass') bp.Q.value = 6;
     const amp = ctx.createGain();
     amp.gain.value = 0.5 * (this.volume / 100) * gain;
     src.connect(bp).connect(amp).connect(ctx.destination);
@@ -190,6 +190,8 @@ export class Sfx {
   }
   /** a big mech arriving: two low brass-like notes */
   bossAppear() { this.tone(98, 96, 0.9, 'sawtooth', 0.8); this.tone(147, 146, 0.9, 'sawtooth', 0.5, 0.25); this.tick(400, 0.5, 0.6); }
+  /** The boss is here: a low drone and a rush of dark noise, as its song comes in. */
+  stinger() { this.tone(55, 55, 1, 'sawtooth', 0.6); this.tone(82.4, 82.4, 0.9, 'sawtooth', 0.4, 0.15); this.tick(900, 0.7, 0.35, 0, 'lowpass'); }
   bossDown() {
     for (let i = 0; i < 5; i++) { this.tone(130 - i * 14, 30, 0.45, 'sawtooth', 1, i * 0.26); this.tick(700 + i * 150, 0.3, 1, i * 0.26); }
     this.tone(260, 40, 1.6, 'sawtooth', 0.5);

@@ -1,13 +1,15 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { SettingsService } from '../settings.service';
 import { ProgressService } from '../progress.service';
 import { InstallService } from '../install.service';
 import { LEVELS } from '../game/levels';
+import { MenuMusic } from './menu-music';
 
 export interface Chapter { id: string; label: string }
 
-/** The bar across the top of the marketing pages: the name, the chapters, Pause motion, Install, How to play, and Play, always in reach. */
+/** The bar across the top of the marketing pages: the name, the chapters, Pause motion, Music, Install, How to play, and Play, always in reach.
+ *  It also starts the title song on these pages (see MenuMusic), and its Music button switches the music off and on. */
 @Component({
   selector: 'app-topbar',
   imports: [RouterLink, RouterLinkActive],
@@ -24,16 +26,16 @@ export interface Chapter { id: string; label: string }
     nav a:hover { color: var(--text); background: rgb(255 255 255 / .06); }
     .spacer { flex: 1; }
     .end { display: flex; align-items: center; gap: .5rem; }
-    .motion-btn { min-width: 44px; }
-    .motion-btn[aria-pressed='true'] { color: var(--on-fire); background: var(--ember); border-color: var(--ember); }
-    @media (forced-colors: active) { .motion-btn[aria-pressed='true'] { background: Highlight; color: HighlightText; } }
-    .motion-btn .lbl { display: inline; }
+    .motion-btn, .music-btn { min-width: 44px; }
+    .motion-btn[aria-pressed='true'], .music-btn[aria-pressed='true'] { color: var(--on-fire); background: var(--ember); border-color: var(--ember); }
+    @media (forced-colors: active) { .motion-btn[aria-pressed='true'], .music-btn[aria-pressed='true'] { background: Highlight; color: HighlightText; } }
+    .motion-btn .lbl, .music-btn .lbl { display: inline; }
     .end .b { white-space: nowrap; }
     .help { gap: .4rem; }
     .help[aria-current='page'] { border-color: var(--fire); color: var(--text); }
     @media (forced-colors: active) { .help[aria-current='page'] { border-color: Highlight; } }
     @media (max-width: 82rem) { nav { display: none; } }
-    @media (max-width: 40rem) { .motion-btn .lbl, .install .lbl, .help .lbl, .brand .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .bar { gap: .5rem; } .end .b { padding-inline: .9rem; } }
+    @media (max-width: 40rem) { .motion-btn .lbl, .music-btn .lbl, .install .lbl, .help .lbl, .brand .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .bar { gap: .5rem; } .end .b { padding-inline: .9rem; } }
     @media (forced-colors: active) { .solid .bar { background: Canvas; border-color: CanvasText; } }
   `,
   host: { '[class.solid]': 'solid()' },
@@ -49,6 +51,11 @@ export interface Chapter { id: string; label: string }
         <button type="button" class="b small motion-btn" [attr.aria-pressed]="calm()" (click)="toggleMotion()">
           <span aria-hidden="true">❚❚</span><span class="lbl">Pause motion</span>
         </button>
+        @if (music()) {
+          <button type="button" class="b small music-btn" [attr.aria-pressed]="musicOn()" (click)="toggleMusic()">
+            <span aria-hidden="true">♪</span><span class="lbl">Music</span>
+          </button>
+        }
         @if (install.available() && !install.installed()) {
           <button type="button" class="b small install" (click)="install.install()"><span aria-hidden="true">⤓</span><span class="lbl">Install</span><span class="visually-hidden"> the game as an app</span></button>
         }
@@ -58,14 +65,19 @@ export interface Chapter { id: string; label: string }
     </header>
   `,
 })
-export class Topbar {
+export class Topbar implements OnInit {
   readonly chapters = input<Chapter[]>([]);
   /** on the landing page itself (the name scrolls back to the top instead of navigating) */
   readonly home = input(false);
+  /** play the title song here, and show the Music button (not on the soundtrack page, which has its own players) */
+  readonly music = input(true);
+  private readonly menuMusic = inject(MenuMusic);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly settings = inject(SettingsService);
   protected readonly progress = inject(ProgressService);
   protected readonly install = inject(InstallService);
   protected readonly calm = computed(() => this.settings.settings().reducedMotion);
+  protected readonly musicOn = computed(() => this.settings.settings().musicOn);
   protected readonly solid = signal(false);
 
   constructor() {
@@ -73,6 +85,16 @@ export class Topbar {
     onScroll();
     addEventListener('scroll', onScroll, { passive: true });
     inject(DestroyRef).onDestroy(() => removeEventListener('scroll', onScroll));
+  }
+
+  ngOnInit() {
+    if (!this.music()) return;
+    this.menuMusic.enter();
+    this.destroyRef.onDestroy(() => this.menuMusic.leave());
+  }
+
+  protected toggleMusic() {
+    this.settings.update({ musicOn: !this.musicOn() });
   }
 
   protected toggleMotion() {

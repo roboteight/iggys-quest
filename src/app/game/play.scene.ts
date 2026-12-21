@@ -18,7 +18,8 @@ import { CLIMB_TIME, CRAWL, GRAVITY, HANG_AUTO, HANG_DROP, HANG_KICK_GRACE, HANG
 import { ReclaimerRig, RECLAIMER_SCALE, preloadReclaimer } from './reclaimer';
 import { makeForeTexture } from './art-fore';
 import { Sfx } from './sfx';
-import { Music } from './music';
+import { music } from './music';
+import { FINALE, JINGLES, collectorSong, tracksFor, type Track, type WorldTracks } from './tracks';
 import { seededRandom } from '../daily';
 
 /** What the Angular HUD shows. Emitted as game.events 'hud'. */
@@ -372,7 +373,8 @@ const OLD_BEST_KEY = 'side-scroller.best'; // project's old name: still read onc
 export class PlayScene extends Phaser.Scene {
   private settings!: Settings;
   private sfx!: Sfx;
-  private music?: Music;
+  /** this world's level and boss songs (tracks.ts); music.ts plays them */
+  private tracks!: WorldTracks;
   private level!: LevelDef;
   private reduced = false;
   private hc = false;
@@ -712,22 +714,27 @@ export class PlayScene extends Phaser.Scene {
     this.nextSecret = this.pickSecret(); // (needs the level)
     this.sfx = new Sfx(this.settings.volume);
 
-    // 8-bit background music. The Angular page changes it live through the 'music' registry entry.
-    const m = this.registry.get('music') as { on: boolean; volume: number } | undefined;
+    // The music: this world's level song (its boss song comes in with the boss). One player lasts the whole visit, so a portal
+    // hop or "Next level" crossfades from the song before; only a new run starts its songs from the top. The Angular page
+    // changes the volume live through the 'music' registry entry.
     const musicVol = () => {
       const cur = this.registry.get('music') as { on: boolean; volume: number } | undefined;
       return cur && cur.on ? cur.volume : 0;
     };
-    this.music = new Music(m && m.on ? m.volume : 0, this.level.music);
-    this.music.start();
-    const onMusic = () => this.music?.setVolume(musicVol());
+    const run = this.registry.get('mode') === 'portal' ? (this.registry.get('portalRun') as PortalRun | null | undefined) : null;
+    this.tracks = tracksFor(this.level.id, !!run);
+    if (!run || run.hop === 0) music.newRun();
+    music.setVolume(musicVol());
+    music.hold(false);
+    music.play(this.tracks.level);
+    const onMusic = () => music.setVolume(musicVol());
     this.registry.events.on('changedata-music', onMusic);
-    const onPause = () => this.music?.pause();
-    const onResume = () => this.music?.resume();
+    const onPause = () => music.hold(true);
+    const onResume = () => music.hold(false);
     this.events.on('pause', onPause);
     this.events.on('resume', onResume);
-    // A restart emits 'shutdown', but destroying the whole game (leaving the page) only emits 'destroy': listen to both, or the
-    // old level's music keeps playing and the next level's plays on top of it.
+    // A restart emits 'shutdown' (the next create() says what plays next), but destroying the whole game (leaving the page)
+    // only emits 'destroy': listen to both, and on 'destroy' fade the music out.
     let tornDown = false;
     const teardown = () => {
       if (tornDown) return;
@@ -735,12 +742,17 @@ export class PlayScene extends Phaser.Scene {
       this.registry.events.off('changedata-music', onMusic);
       this.events.off('pause', onPause);
       this.events.off('resume', onResume);
-      this.music?.stop();
-      this.music = undefined;
       this.sfx.close();
     };
-    this.events.once('shutdown', teardown);
-    this.events.once('destroy', teardown);
+    const onDestroy = () => {
+      teardown();
+      music.stop(0.4, (t) => !t.menu); // (not the title song, if the menu page has already started it)
+    };
+    this.events.once('shutdown', () => {
+      this.events.off('destroy', onDestroy);
+      teardown();
+    });
+    this.events.once('destroy', onDestroy);
 
     // Keyboard: remappable, so read KeyboardEvent.code ourselves. Keys the player bound are kept from scrolling the page while the game has focus.
     const kb = this.input.keyboard!;
@@ -844,6 +856,7 @@ export class PlayScene extends Phaser.Scene {
     this.lean = 0;
     this.lastHud = '';
     this.setUpPortalRun();
+    if (this.collector) music.prepare(this.bossTrack()); // (back in The Rift for the Collector: fetch his song now)
     if (!this.portalRun || this.portalRun.hop === 0) this.track('level_start', { suit: SUITS[this.suitIdx].name }); // (a portal hop isn't a new start)
     this.nextLightning = 10 + Math.random() * 10;
 
@@ -1432,6 +1445,7 @@ export class PlayScene extends Phaser.Scene {
     this.arenaX = this.nextX + 110;
     if (this.level.style === 'locks' && !this.collector) this.openLockArena(top);
     else this.addBuilding(this.arenaX, top, 1300);
+    music.prepare(this.bossTrack()); // (fetched now, so it comes in with the boss)
     this.banner('Something big is ahead...');
     this.announce('A boss arena lies ahead. Keep going right.');
   }
@@ -1467,8 +1481,8 @@ export class PlayScene extends Phaser.Scene {
       ? `Final boss: ${def.name}. ${def.blurb} Its shield is held up by ${def.locks} golden locks: break the shield with ${this.boss.shield?.max} hits, or a head stomp when it kneels, to smash a lock and hurt it while the shield is down.`
       : `Boss fight: ${def.name}. ${def.blurb} Shoot it, or stomp on its head when it kneels.${def.shield ? ` It has an energy shield: ${def.shield} hits break it, or a head stomp smashes it. It comes back a few seconds later.` : ''}`);
     this.sfx.bossAppear();
-    this.music?.setIntensity(1);
-    this.music?.stinger();
+    this.sfx.stinger();
+    if (!this.over) music.play(this.bossTrack());
     for (let i = 0; i < 3; i++) this.time.delayedCall(400 + i * 900, () => this.boss && this.dropBossPowerUp(this.camLock!, true));
     this.bossAmmoT = 4;
     this.emitHud(true);
@@ -1553,7 +1567,6 @@ export class PlayScene extends Phaser.Scene {
     const step = frac <= 0.25 ? 3 : frac <= 0.5 ? 2 : frac <= 0.75 ? 1 : 0;
     if (b.hp > 0 && step > b.said) {
       b.said = step;
-      if (step === 2) this.music?.setIntensity(2);
       this.announce(step === 2 ? `${b.def.name} is half destroyed and fighting harder.` : `${b.def.name} at ${Math.round(frac * 100)} percent.`);
       if (step === 2) this.chat(CHAT.halfway, 0.8, 'halfway');
     }
@@ -1578,7 +1591,8 @@ export class PlayScene extends Phaser.Scene {
     this.bossShots = [];
     this.bossWaves = [];
     this.sfx.bossDown();
-    this.music?.setIntensity(0);
+    // (never after the run has ended; the Final Collector's fall ends the Portal Run with a song of its own)
+    if (!this.over) music.play(this.mode === 'portal' && this.collector >= COLLECTOR.length ? FINALE : this.tracks.level);
     this.banner(`${b.def.name} destroyed!`);
     this.announce(`${b.def.name} destroyed! Plus 1000 points.`);
     this.chatCD = 0;
@@ -2403,7 +2417,6 @@ export class PlayScene extends Phaser.Scene {
       this.sfx.boom();
       this.banner('All locks smashed!');
       this.announce('All three locks are smashed and its shield is gone for good! The floor cracks open into two molten channels: jump over them, or stand on the ledges above them. It swings its hammer flat now: jump the low sweeps, duck the high ones.');
-      this.music?.setIntensity(2);
     } else {
       this.banner('It\'s overheating!');
       this.announce(`${b.def.name} is overheating! It attacks faster, often twice in a row.`);
@@ -2530,8 +2543,8 @@ export class PlayScene extends Phaser.Scene {
     this.announce(`Final boss: ${def.name}. ${def.blurb} Its slag shield melts your shots. When it overheats, its mouth glows white: shoot into it, or land on its conveyor tongue.`);
     this.sfx.bossAppear();
     if (!this.reduced) this.cameras.main.shake(2000, 0.006);
-    this.music?.setIntensity(1);
-    this.music?.stinger();
+    this.sfx.stinger();
+    if (!this.over) music.play(this.bossTrack());
     for (let i = 0; i < 3; i++) this.time.delayedCall(600 + i * 900, () => this.boss && this.dropBossPowerUp(this.camLock!, true));
     this.bossAmmoT = 5;
     this.emitHud(true);
@@ -2590,7 +2603,6 @@ export class PlayScene extends Phaser.Scene {
         rc.cycleT = RC_SHIELD[2][0];
         this.banner('It’s furious!');
         this.announce('The Reclaimer roars. It will start pulling you in, spitting slag and running the floor towards its mouth.');
-        this.music?.setIntensity(2);
       } else {
         this.banner('Armour off!');
         this.announce('Its armour falls away and the shield is gone. It is dragging itself towards you. Hit the glowing core!');
@@ -4831,8 +4843,12 @@ export class PlayScene extends Phaser.Scene {
   /** The run is over: out of lives (won = false) or the score goal was reached (won = true). */
   private endRun(won: boolean) {
     this.over = true;
-    this.music?.stop(1.2);
-    this.music = undefined;
+    // the end of the run: a finished Portal Run keeps its finale playing; otherwise a jingle (once there are any), or the
+    // music fades out
+    const jingle = won ? (this.isFlawless() ? JINGLES.perfect ?? JINGLES.complete : JINGLES.complete) : JINGLES.gameover;
+    if (won && this.mode === 'portal') { /* (the finale plays on) */ }
+    else if (jingle) music.play(jingle);
+    else music.stop(1.2);
     if (won) {
       this.sfx.win();
       this.banner(this.portalRun ? 'Portal Run complete!' : 'Level complete!');
@@ -4867,6 +4883,11 @@ export class PlayScene extends Phaser.Scene {
     }
     // (every pose names the same picture; his rig reads walking, winding up or standing from the name)
     for (const k of ['a', 'b', ...Array.from({ length: 8 }, (_, i) => `w${i}`), ...Array.from({ length: 4 }, (_, i) => `i${i}`)]) this.textures.addImage(`boss-collector-${k}`, img);
+  }
+
+  /** The song for the boss in this arena: the Collector's for this fight, or the world's. */
+  private bossTrack(): Track {
+    return this.collector ? collectorSong(this.collector) : this.tracks.boss;
   }
 
   /** The texture names of the boss in this arena: the Collector's own, or the level's boss. */
@@ -5563,6 +5584,8 @@ export class PlayScene extends Phaser.Scene {
       if (this.mode === 'time' && Math.floor(this.runTime) !== this.lastSec) {
         this.lastSec = Math.floor(this.runTime);
         this.emitHud(true);
+        // the music speeds up as Iggy nears the boss arena, up to a fifth faster (and stays there for the boss)
+        music.setRate(1 + 0.2 * Math.min(1, this.maxX / TIME_DISTANCE));
       }
     }
     const cam = this.cameras.main;

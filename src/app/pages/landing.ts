@@ -417,6 +417,7 @@ const DOT_GAP = 26;
           <li><a routerLink="/daily">Daily challenge</a></li>
           <li><a routerLink="/portal">Portal Run</a></li>
           <li><a routerLink="/scores">High scores and achievements</a></li>
+          <li><a routerLink="/soundtrack">Soundtrack</a></li>
           <li><a routerLink="/settings">Settings</a></li>
         </ul>
         <p>Iggy’s Quest · works offline · keyboard, gamepad and touch</p>

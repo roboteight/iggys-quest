@@ -22,6 +22,7 @@ export const routes: Routes = [
   { path: 'play', title: 'Play – Iggy’s Quest', loadComponent: () => import('./pages/play').then((m) => m.PlayPage) },
   { path: 'how-to-play', title: 'How to play – Iggy’s Quest', loadComponent: () => import('./pages/how-to-play').then((m) => m.HowToPlayPage) },
   { path: 'settings', title: 'Settings – Iggy’s Quest', loadComponent: () => import('./pages/settings').then((m) => m.SettingsPage) },
+  { path: 'soundtrack', title: 'Soundtrack – Iggy’s Quest', loadComponent: () => import('./pages/soundtrack').then((m) => m.SoundtrackPage) },
   { path: 'scores', title: 'High scores – Iggy’s Quest', loadComponent: () => import('./pages/scores').then((m) => m.ScoresPage) },
   { path: '**', redirectTo: '' },
 ];
