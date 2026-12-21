@@ -161,5 +161,5 @@ export const SOUNDTRACK_ARTIST = 'ChrisSimari';
 export const SOUNDTRACK_STORES: { name: string; url: string }[] = [
   { name: 'YouTube Music', url: 'https://music.youtube.com/playlist?list=OLAK5uy_n1neqwwb1-1v9EywAs78I8Tnua7qlDfpE' },
   { name: 'Apple Music', url: 'https://music.apple.com/us/album/iggys-quest-original-video-game-soundtrack/6850007290' },
-  { name: 'Spotify', url: '' },
+  { name: 'Spotify', url: 'https://open.spotify.com/album/41a797OYSlKZJSRkfLCpT2' },
 ];
