@@ -1,0 +1,51 @@
+[
+  {
+    "date": "2026-12-20",
+    "title": "The recorded soundtrack",
+    "notes": [
+      "35 recorded songs replace the old synth music: a level song and a boss song for every world, a title song and more for the Portal Run.",
+      "New jingles for finishing a level, a perfect run and game over.",
+      "A Soundtrack page where you can hear every song for free, with links to the album on YouTube Music, Apple Music and Spotify.",
+      "Music and Motion buttons in the bottom corner of the menu pages.",
+      "On smaller screens, the chapter links fold into a Chapters menu."
+    ]
+  },
+  {
+    "date": "2026-12-01",
+    "title": "A bigger Portal Run",
+    "notes": [
+      "Find five green breadboards in the Portal Run to reach the Collector.",
+      "Violet secret breadboards upgrade your suit, one step for every ten.",
+      "Rings now give you oil, and oil cans are rarer.",
+      "New Auto-sprint option.",
+      "Iggy talks: he grumbles about oil and trades taunts with the bosses."
+    ]
+  },
+  {
+    "date": "2026-11-30",
+    "title": "How to play",
+    "notes": [
+      "A How to play page, with a practice yard to try Iggy’s moves.",
+      "Sprinting now uses oil, which stacks up as you collect it.",
+      "Iggy’s aim stays steady while he charges a shot.",
+      "The Portal Run gets harder with each portal."
+    ]
+  },
+  {
+    "date": "2026-11-29",
+    "title": "A new front page",
+    "notes": [
+      "A new landing page, a page for choosing worlds and a gallery of the game’s art.",
+      "An Install button, to play Iggy’s Quest as an app."
+    ]
+  },
+  {
+    "date": "2026-11-28",
+    "title": "The Portal Run",
+    "notes": [
+      "A new mode: jump through portals from world to world, and face the Collector.",
+      "The Brass Kraken is now an octopus, with snapping claws, tsunamis and torpedoes.",
+      "Iggy can swim, splash and drown."
+    ]
+  }
+]

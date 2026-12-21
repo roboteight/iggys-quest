@@ -11,6 +11,7 @@ import { SceneArt, HERO_SCENE, HOME_SCENE, WORLD_SCENES } from './scene';
 import { Gallery, ViewRequest } from './gallery';
 import { Chapter, Topbar } from './topbar';
 import { StoreLinks } from './store-links';
+import { WhatsNewService } from '../whats-new';
 import { SOUNDTRACK_ARTIST, SOUNDTRACK_STORES } from '../game/tracks';
 import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, IGGY_ALT, MODES, SUITS } from './landing-data';
 
@@ -207,6 +208,7 @@ const DOT_GAP = 26;
     footer .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem; }
     footer ul { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.6rem; margin: 0; padding: 0; }
     footer a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+    footer button { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
     footer p { margin: 0; color: var(--muted); }
 
     /* the full-size viewer */
@@ -448,6 +450,7 @@ const DOT_GAP = 26;
           <li><a routerLink="/scores">High scores and achievements</a></li>
           <li><a routerLink="/soundtrack">Soundtrack</a></li>
           <li><a routerLink="/settings">Settings</a></li>
+          <li><button type="button" aria-haspopup="dialog" (click)="news.open()">What’s new</button></li>
         </ul>
         <p>Iggy’s Quest · works offline · keyboard, gamepad and touch</p>
       </div>
@@ -463,6 +466,7 @@ export class LandingPage {
   protected readonly progress = inject(ProgressService);
   private readonly settings = inject(SettingsService);
   protected readonly install = inject(InstallService);
+  protected readonly news = inject(WhatsNewService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly viewer = viewChild.required<ElementRef<HTMLDialogElement>>('viewer');
 
