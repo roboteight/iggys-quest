@@ -10,6 +10,7 @@ import { Reveal } from './reveal';
 import { SceneArt, HERO_SCENE, HOME_SCENE, WORLD_SCENES } from './scene';
 import { Gallery, ViewRequest } from './gallery';
 import { Chapter, Topbar } from './topbar';
+import { StoreLinks } from './store-links';
 import { SOUNDTRACK_ARTIST, SOUNDTRACK_STORES } from '../game/tracks';
 import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, IGGY_ALT, MODES, SUITS } from './landing-data';
 
@@ -24,7 +25,7 @@ const DOT_GAP = 26;
 
 @Component({
   selector: 'app-landing',
-  imports: [RouterLink, FocusOnLoad, Reveal, SceneArt, Gallery, Topbar],
+  imports: [RouterLink, FocusOnLoad, Reveal, SceneArt, Gallery, Topbar, StoreLinks],
   host: { class: 'mk', '[class.motion]': 'motion()' },
   styles: `
     .wrap { width: min(100% - 2.5rem, 78rem); margin-inline: auto; }
@@ -191,6 +192,7 @@ const DOT_GAP = 26;
     .ost h2 { font-size: clamp(2.6rem, 6.5vw, 5.5rem); }
     .ost .lede { color: var(--muted); max-width: 34rem; }
     .ost .cta { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.6rem; }
+    .ost .stores { flex-basis: 100%; }
     @media (max-width: 48rem) { .ost .wrap { grid-template-columns: 1fr; } .ost img { max-width: 26rem; } }
 
     /* send-off */
@@ -404,7 +406,9 @@ const DOT_GAP = 26;
             <p class="lede" data-reveal>35 original songs by {{ artist }}: a level song and a boss song for every world, the title song and the Portal Run. Listen to all of them free here. Buying or streaming the album is the best way to support the game.</p>
             <div class="cta" data-reveal>
               <a class="b fire" routerLink="/soundtrack">Listen to the soundtrack <span class="arrow" aria-hidden="true">→</span></a>
-              @for (s of stores; track s.name) { <a class="b" [href]="s.url" target="_blank" rel="noopener">{{ s.name }}<span class="visually-hidden"> (opens in a new tab)</span></a> }
+              @if (stores.length) {
+                <app-store-links class="stores" />
+              }
             </div>
           </div>
         </div>

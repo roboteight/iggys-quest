@@ -6,6 +6,7 @@ import { ProgressService, SECRET_LEVEL } from '../progress.service';
 import { ACCENT } from './landing-data';
 import { FocusOnLoad } from './focus-heading';
 import { Topbar } from './topbar';
+import { StoreLinks } from './store-links';
 
 /** a card of songs: a world's pair, or a part of the Portal Run, or the title song */
 interface Group {
@@ -23,7 +24,7 @@ interface Group {
  */
 @Component({
   selector: 'app-soundtrack',
-  imports: [RouterLink, FocusOnLoad, Topbar],
+  imports: [RouterLink, FocusOnLoad, Topbar, StoreLinks],
   host: { class: 'mk' },
   styles: `
     main { width: min(100% - 2.5rem, 72rem); margin-inline: auto; padding: calc(var(--bar) + 3rem) 0 5rem; }
@@ -37,7 +38,6 @@ interface Group {
     .support { margin-top: 0; padding: 1.6rem 1.8rem; border: 2px solid var(--fire); border-radius: 22px; background: linear-gradient(135deg, rgb(255 122 26 / .14), rgb(12 18 36 / .6)); }
     .support h2 { font-size: clamp(2rem, 4vw, 2.8rem); }
     .support p { margin: .7rem 0 1.1rem; max-width: 60ch; }
-    .support ul { list-style: none; display: flex; flex-wrap: wrap; gap: .7rem; margin: 0; padding: 0; }
     .worlds { list-style: none; margin: 3.5rem 0 0; padding: 0; display: grid; gap: 1.4rem; }
     .world { padding: 1.4rem 1.6rem 1.6rem; border: 1px solid var(--line-2); border-left: 6px solid var(--accent); border-radius: 18px; background: var(--ink); }
     .world h2 { font-size: clamp(1.8rem, 3.4vw, 2.4rem); }
@@ -64,11 +64,7 @@ interface Group {
         <section class="support" aria-labelledby="support-h">
           <h2 id="support-h">Support the game</h2>
           <p>The game is free, and so is listening here. If you’d like to support it, the soundtrack is for sale and streaming on these services, by {{ artist }}.</p>
-          <ul>
-            @for (s of stores; track s.name) {
-              <li><a class="b fire" [href]="s.url" target="_blank" rel="noopener">{{ s.name }}<span class="visually-hidden"> (opens in a new tab)</span> <span class="arrow" aria-hidden="true">↗</span></a></li>
-            }
-          </ul>
+          <app-store-links [fire]="true" />
         </section>
       }
       </div>
