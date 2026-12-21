@@ -32,6 +32,20 @@ export interface Chapter { id: string; label: string }
     .corner { position: fixed; right: clamp(.8rem, 3vw, 2rem); bottom: max(1rem, env(safe-area-inset-bottom)); display: flex; gap: .5rem; }
     .corner .b { gap: .45rem; background: rgb(6 9 20 / .88); backdrop-filter: blur(10px); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .4); }
     @media (forced-colors: active) { .corner .b { background: ButtonFace; } }
+    /* "Enjoy the music!", above the Music button for a few seconds the first time the title song starts in a visit */
+    .toast { position: absolute; left: 0; bottom: calc(100% + .7rem); margin: 0; pointer-events: none; }
+    .bubble { display: block; padding: .55rem .9rem; border-radius: 12px; background: #eef1f8; color: #060914; font: 700 .85rem/1.2 var(--body);
+              letter-spacing: .04em; white-space: nowrap; box-shadow: 0 .6rem 1.6rem rgb(0 0 0 / .45); animation: toast-in .35s ease-out; }
+    .bubble::after { content: ''; position: absolute; left: 1.6rem; top: 100%; border: 7px solid transparent; border-top-color: #eef1f8; }
+    @keyframes toast-in { from { opacity: 0; translate: 0 .5rem; } }
+    @media (prefers-reduced-motion: reduce) { .bubble { animation: none; } }
+    .corner.still .bubble { animation: none; }
+    /* Music pulses (three times) while it is switched on but the title song isn't playing yet: press here for sound */
+    .music-btn.pulse { animation: music-pulse 1.5s ease-out 3; }
+    @keyframes music-pulse { 0% { box-shadow: 0 0 0 0 rgb(255 179 71 / .75), 0 .5rem 1.5rem rgb(0 0 0 / .4); } 100% { box-shadow: 0 0 0 16px rgb(255 179 71 / 0), 0 .5rem 1.5rem rgb(0 0 0 / .4); } }
+    @media (prefers-reduced-motion: reduce) { .music-btn.pulse { animation: none; } }
+    .corner.still .music-btn.pulse { animation: none; }
+    @media (forced-colors: active) { .bubble { background: Canvas; color: CanvasText; border: 1px solid CanvasText; box-shadow: none; } .bubble::after { display: none; } }
     .vol { flex: none; }
     .corner .b[aria-pressed='true'] { color: var(--on-fire); background: var(--ember); border-color: var(--ember); }
     @media (forced-colors: active) { .corner .b[aria-pressed='true'] { background: Highlight; color: HighlightText; } }
@@ -94,9 +108,12 @@ export interface Chapter { id: string; label: string }
         <a class="b small fire" [routerLink]="['/play', next().id]">Play<span class="visually-hidden">{{ started() ? ': continue ' + next().name : ' now' }}</span> <span class="arrow" aria-hidden="true">→</span></a>
       </div>
     </header>
-    <div class="corner">
+    <div class="corner" [class.still]="calm()">
       @if (music()) {
-        <button type="button" class="b small music-btn" [attr.aria-pressed]="musicOn()" (click)="toggleMusic()">
+        <p class="toast" role="status">@if (toast()) {<span class="bubble"><span aria-hidden="true">♪ </span>Enjoy the music!</span>}</p>
+      }
+      @if (music()) {
+        <button type="button" class="b small music-btn" [class.pulse]="musicWaiting()" [attr.aria-pressed]="musicOn()" (click)="toggleMusic()">
           <svg class="vol" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
             <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/>
             @if (musicOn()) { <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/> }
@@ -122,7 +139,10 @@ export class Topbar implements OnInit {
   protected readonly progress = inject(ProgressService);
   protected readonly install = inject(InstallService);
   protected readonly calm = computed(() => this.settings.settings().reducedMotion);
-  protected readonly musicOn = computed(() => this.settings.settings().musicOn);
+  protected readonly musicOn = computed(() => this.menuMusic.playing());
+  protected readonly toast = computed(() => this.menuMusic.toast());
+  /** the Music setting is on, but the title song isn't playing yet (the browser is waiting for a press) */
+  protected readonly musicWaiting = computed(() => this.settings.settings().musicOn && !this.menuMusic.playing());
   protected readonly solid = signal(false);
   /** the Chapters menu, on a bar too narrow for the chapter links */
   protected readonly menuOpen = signal(false);
@@ -145,7 +165,7 @@ export class Topbar implements OnInit {
   }
 
   protected toggleMusic() {
-    this.settings.update({ musicOn: !this.musicOn() });
+    this.menuMusic.toggle();
   }
 
   protected toggleMotion() {

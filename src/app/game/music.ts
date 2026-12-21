@@ -114,6 +114,12 @@ class Music {
     this.update(fade);
   }
 
+  /** Whether a song like that (by default any) is really playing and can be heard right now: not just wanted, as
+   *  browsers hold the sound back until the visitor presses something. */
+  playing(only: (t: Track) => boolean = () => true) {
+    return this.audible() && this.decks.some((d) => d.state === 'live' && !d.el.paused && !!d.track && only(d.track));
+  }
+
   private audible() {
     return !!this.want && this.volume > 0 && (!this.held || !!this.want.endScreen) && !document.hidden && this.ctx?.state === 'running';
   }
@@ -147,6 +153,23 @@ class Music {
     if (b.state === 'leaving') this.idle(b);
     if (b.track?.file !== want.file || b.run !== this.run || b.el.error) this.load(b, want);
     if (audible && b.state === 'idle' && performance.now() > this.retryAt) this.start(b, true);
+    else if (inPress()) this.prime(); // (the sound isn't awake yet, but this press is the moment Safari allows it)
+  }
+
+  /** During a press: wake the sound and let each deck play later without a press of its own (Safari only lets a player
+   *  start during one). A deck with no song yet is load()ed; one with a song is played and paused again straight away,
+   *  unless it has started for real by then (its gain is 0 meanwhile, so nothing is heard). Each deck needs it once. */
+  private readonly primed = new Set<HTMLAudioElement>();
+  private prime() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
+    for (const d of this.decks) {
+      if (this.primed.has(d.el) || (d.el.src && !d.el.paused)) continue;
+      this.primed.add(d.el);
+      if (!d.el.src) d.el.load();
+      else d.el.play().then(() => { if (d.state !== 'starting' && d.state !== 'live') d.el.pause(); }, () => undefined);
+    }
   }
 
   /** Play a deck: the crossfade from the other one (swap), or carrying on after a pause. */
@@ -300,18 +323,14 @@ class Music {
       });
       this.decks.push(d);
     }
-    // Browsers keep sound off until the player presses something. On that press, start the music, and on Safari let the
-    // idle deck play later without a press of its own (load() during a press does that).
-    // Once both are done the listener goes, so ordinary key presses in play cost nothing.
+    // Browsers keep sound off until the player presses something. On that press, start the music, and let each deck play
+    // later without a press of its own. Safari only lets a player start during a press, so a deck is touched during one:
+    // load() if it has no song yet, or, if it has one (the first press can be the one that chose the title song), a
+    // play() that is paused again straight away unless the deck has started for real by then (its gain is 0 meanwhile).
+    // Once all that is done the listener goes, so ordinary key presses in play cost nothing.
     const presses = ['keydown', 'pointerup', 'touchend'];
-    const unlocked = new Set<HTMLAudioElement>();
     const unlock = () => {
-      if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
-      for (const d of this.decks) {
-        if (unlocked.has(d.el)) continue;
-        unlocked.add(d.el);
-        if (!d.el.src) d.el.load();
-      }
+      this.prime();
       this.update();
       if (ctx.state === 'running') for (const e of presses) window.removeEventListener(e, unlock, true);
     };
@@ -348,6 +367,11 @@ const isDev = () => typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1
 
 /** the one music player */
 export const music = new Music();
+
+/** whether a press is going on right now (the moment browsers let sound start) */
+function inPress() {
+  return (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? false;
+}
 
 /** a song that carries on from where it was left when it comes back (a level or title song; not a boss song or jingle) */
 const keepsPlace = (t: Track) => !t.boss && !t.once;
