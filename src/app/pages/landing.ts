@@ -10,6 +10,7 @@ import { Reveal } from './reveal';
 import { SceneArt, HERO_SCENE, HOME_SCENE, WORLD_SCENES } from './scene';
 import { Gallery, ViewRequest } from './gallery';
 import { Chapter, Topbar } from './topbar';
+import { SOUNDTRACK_ARTIST, SOUNDTRACK_STORES } from '../game/tracks';
 import { ACCENT, ARSENAL_ALT, BOSS_SHEETS, ENEMY_GALLERIES, FOR_EVERYONE, GUNS, IGGY_ALT, MODES, SUITS } from './landing-data';
 
 /**
@@ -184,6 +185,14 @@ const DOT_GAP = 26;
     .everyone h3 { font-size: 1.9rem; margin-bottom: .4rem; }
     .everyone p { margin: 0; color: var(--muted); }
 
+    /* the soundtrack: the album cover beside the pitch */
+    .ost .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: clamp(2rem, 5vw, 5rem); align-items: center; }
+    .ost img { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: 6px; box-shadow: 0 1.5rem 4rem rgb(0 0 0 / .55); }
+    .ost h2 { font-size: clamp(2.6rem, 6.5vw, 5.5rem); }
+    .ost .lede { color: var(--muted); max-width: 34rem; }
+    .ost .cta { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.6rem; }
+    @media (max-width: 48rem) { .ost .wrap { grid-template-columns: 1fr; } .ost img { max-width: 26rem; } }
+
     /* send-off */
     .home { position: relative; height: 100svh; min-height: 38rem; overflow: hidden; display: grid; place-items: center; text-align: center; }
     .home::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(to bottom, var(--night) 0%, transparent 25%, transparent 50%, rgb(6 9 20 / .85) 100%); }
@@ -208,7 +217,7 @@ const DOT_GAP = 26;
   `,
   template: `
     <a class="mk-skip" href="#story" (click)="skip($event)">Skip to the story</a>
-    <app-topbar [chapters]="chapters" [home]="true" />
+    <app-topbar [chapters]="barChapters" [home]="true" />
 
     <main>
       <section id="top" class="hero" aria-labelledby="title">
@@ -225,6 +234,7 @@ const DOT_GAP = 26;
             <li><a routerLink="/daily">Daily challenge<span class="visually-hidden">: today, {{ dailyName }}</span></a></li>
             <li><a routerLink="/portal">Portal Run</a></li>
             <li><a routerLink="/scores">High scores</a></li>
+            <li><a routerLink="/soundtrack">Soundtrack</a></li>
           </ul>
         </div>
       </section>
@@ -385,6 +395,21 @@ const DOT_GAP = 26;
         </div>
       </section>
 
+      <section id="soundtrack" class="chapter ost" aria-labelledby="ost-h">
+        <div class="wrap">
+          <img src="art/soundtrack-cover.jpg" width="640" height="640" loading="lazy" decoding="async" alt="The soundtrack’s cover: Iggy in his brass suit, blaster raised, facing the boss mechs under a full moon" data-reveal />
+          <div>
+            <p class="kicker" data-reveal>Chapter 09 · Soundtrack</p>
+            <h2 id="ost-h" data-reveal>Turn it up</h2>
+            <p class="lede" data-reveal>35 original songs by {{ artist }}: a level song and a boss song for every world, the title song and the Portal Run. Listen to all of them free here. Buying or streaming the album is the best way to support the game.</p>
+            <div class="cta" data-reveal>
+              <a class="b fire" routerLink="/soundtrack">Listen to the soundtrack <span class="arrow" aria-hidden="true">→</span></a>
+              @for (s of stores; track s.name) { <a class="b" [href]="s.url" target="_blank" rel="noopener">{{ s.name }}<span class="visually-hidden"> (opens in a new tab)</span></a> }
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="home" aria-labelledby="home-h">
         <app-scene [def]="homeScene" />
         <div class="home-copy">
@@ -440,8 +465,13 @@ export class LandingPage {
   protected readonly motion = computed(() => !this.settings.settings().reducedMotion);
   protected readonly chapters: Chapter[] = [
     { id: 'story', label: 'Story' }, { id: 'worlds', label: 'Worlds' }, { id: 'suits', label: 'Suits' }, { id: 'arsenal', label: 'Arsenal' },
-    { id: 'enemies', label: 'Enemies' }, { id: 'bosses', label: 'Bosses' }, { id: 'modes', label: 'Modes' },
+    { id: 'enemies', label: 'Enemies' }, { id: 'bosses', label: 'Bosses' }, { id: 'modes', label: 'Modes' }, { id: 'soundtrack', label: 'Soundtrack' },
   ];
+  /** the top bar's chapter links leave out the soundtrack: the bar has its own Soundtrack button, on every page */
+  protected readonly barChapters = this.chapters.filter((c) => c.id !== 'soundtrack');
+  protected readonly artist = SOUNDTRACK_ARTIST;
+  /** where to buy or stream the album (shown once the links are filled in, in tracks.ts) */
+  protected readonly stores = SOUNDTRACK_STORES.filter((s) => s.url);
   protected readonly hero = HERO_SCENE;
   protected readonly homeScene = HOME_SCENE;
   protected readonly suits = SUITS;

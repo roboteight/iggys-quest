@@ -31,11 +31,11 @@ export interface Chapter { id: string; label: string }
     @media (forced-colors: active) { .motion-btn[aria-pressed='true'], .music-btn[aria-pressed='true'] { background: Highlight; color: HighlightText; } }
     .motion-btn .lbl, .music-btn .lbl { display: inline; }
     .end .b { white-space: nowrap; }
-    .help { gap: .4rem; }
-    .help[aria-current='page'] { border-color: var(--fire); color: var(--text); }
-    @media (forced-colors: active) { .help[aria-current='page'] { border-color: Highlight; } }
+    .help, .ost { gap: .4rem; }
+    .help[aria-current='page'], .ost[aria-current='page'] { border-color: var(--fire); color: var(--text); }
+    @media (forced-colors: active) { .help[aria-current='page'], .ost[aria-current='page'] { border-color: Highlight; } }
     @media (max-width: 82rem) { nav { display: none; } }
-    @media (max-width: 40rem) { .motion-btn .lbl, .music-btn .lbl, .install .lbl, .help .lbl, .brand .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .bar { gap: .5rem; } .end .b { padding-inline: .9rem; } }
+    @media (max-width: 40rem) { .motion-btn .lbl, .music-btn .lbl, .install .lbl, .help .lbl, .ost .lbl, .brand .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .bar { gap: .5rem; } .end .b { padding-inline: .9rem; } }
     @media (forced-colors: active) { .solid .bar { background: Canvas; border-color: CanvasText; } }
   `,
   host: { '[class.solid]': 'solid()' },
@@ -60,6 +60,7 @@ export interface Chapter { id: string; label: string }
           <button type="button" class="b small install" (click)="install.install()"><span aria-hidden="true">⤓</span><span class="lbl">Install</span><span class="visually-hidden"> the game as an app</span></button>
         }
         <a class="b small help" routerLink="/how-to-play" routerLinkActive ariaCurrentWhenActive="page"><span aria-hidden="true">?</span><span class="lbl">How to play</span></a>
+        <a class="b small ost" routerLink="/soundtrack" routerLinkActive ariaCurrentWhenActive="page"><span aria-hidden="true">♫</span><span class="lbl">Soundtrack</span></a>
         <a class="b small fire" [routerLink]="['/play', next().id]">Play<span class="visually-hidden">{{ started() ? ': continue ' + next().name : ' now' }}</span> <span class="arrow" aria-hidden="true">→</span></a>
       </div>
     </header>

@@ -77,6 +77,7 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
     .overlay .panel .stack { max-width: none; }
     .overlay .panel:not(.wide) .stack { max-width: 24rem; margin-inline: auto; }
     .overlay h2 { margin: 0 0 .5rem; }
+    .overlay .plug { margin: .9rem 0 0; padding-top: .8rem; border-top: 1px solid var(--border); font-size: .92rem; color: var(--fg); }
     .stats { margin: 0 0 1rem; display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; }
     .update-note { margin: 0 0 1rem; padding: .6rem .8rem; border: 2px solid var(--accent); border-radius: 8px; }
     .update-note:empty { display: none; }
@@ -228,6 +229,9 @@ type Overlay = 'none' | 'intro' | 'paused' | 'gameover' | 'complete';
                   <dt>{{ gameMode() === 'time' ? 'Best time' : isDaily() ? 'Best today' : 'Best' }}</dt><dd>{{ gameMode() === 'time' ? fmt(progress.best(board(o.level))) : progress.best(board(o.level)) }}@if (rank() === 1) { – new best! }</dd>
                   @if (rank(); as r) { <dt>High scores</dt><dd>Place {{ r }} of 5</dd> }
                 </dl>
+              }
+              @if (overlay() === 'gameover' || overlay() === 'complete') {
+                <p class="plug"><span aria-hidden="true">♫ </span>Like the music? <a routerLink="/soundtrack">Hear the whole soundtrack</a>. Buying or streaming it supports the game.</p>
               }
               <p class="update-note" role="status">@if (updates.ready()) {A new version of Iggy’s Quest is ready.@if (overlay() === 'paused') { Reloading restarts this level.}}</p>
               <div class="stack">
