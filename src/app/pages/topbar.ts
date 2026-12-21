@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, inject, input, signal, viewChild } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { SettingsService } from '../settings.service';
 import { ProgressService } from '../progress.service';
@@ -8,7 +8,8 @@ import { MenuMusic } from './menu-music';
 
 export interface Chapter { id: string; label: string }
 
-/** The bar across the top of the marketing pages: the name, the chapters, Pause motion, Music, Install, How to play, and Play, always in reach.
+/** The bar across the top of the marketing pages: the name, the chapters, Install, How to play, Soundtrack and Play, always in reach,
+ *  and the Music and Pause motion switches, kept together in the bottom-right corner.
  *  It also starts the title song on these pages (see MenuMusic), and its Music button switches the music off and on. */
 @Component({
   selector: 'app-topbar',
@@ -26,44 +27,87 @@ export interface Chapter { id: string; label: string }
     nav a:hover { color: var(--text); background: rgb(255 255 255 / .06); }
     .spacer { flex: 1; }
     .end { display: flex; align-items: center; gap: .5rem; }
-    .motion-btn, .music-btn { min-width: 44px; }
-    .motion-btn[aria-pressed='true'], .music-btn[aria-pressed='true'] { color: var(--on-fire); background: var(--ember); border-color: var(--ember); }
-    @media (forced-colors: active) { .motion-btn[aria-pressed='true'], .music-btn[aria-pressed='true'] { background: Highlight; color: HighlightText; } }
-    .motion-btn .lbl, .music-btn .lbl { display: inline; }
+    /* the comfort switches, Music and Pause motion: kept together in the bottom-right corner, always labelled
+       (styles.css keeps the page's end and focused controls clear of them, and lifts them above the bottom banners) */
+    .corner { position: fixed; right: clamp(.8rem, 3vw, 2rem); bottom: max(1rem, env(safe-area-inset-bottom)); display: flex; gap: .5rem; }
+    .corner .b { gap: .45rem; background: rgb(6 9 20 / .88); backdrop-filter: blur(10px); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .4); }
+    @media (forced-colors: active) { .corner .b { background: ButtonFace; } }
+    .vol { flex: none; }
+    .corner .b[aria-pressed='true'] { color: var(--on-fire); background: var(--ember); border-color: var(--ember); }
+    @media (forced-colors: active) { .corner .b[aria-pressed='true'] { background: Highlight; color: HighlightText; } }
     .end .b { white-space: nowrap; }
     .help, .ost { gap: .4rem; }
     .help[aria-current='page'], .ost[aria-current='page'] { border-color: var(--fire); color: var(--text); }
     @media (forced-colors: active) { .help[aria-current='page'], .ost[aria-current='page'] { border-color: Highlight; } }
-    @media (max-width: 82rem) { nav { display: none; } }
-    @media (max-width: 40rem) { .motion-btn .lbl, .music-btn .lbl, .install .lbl, .help .lbl, .ost .lbl, .brand .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .bar { gap: .5rem; } .end .b { padding-inline: .9rem; } }
+    /* narrower than the chapter links need: they fold into a Chapters menu, opened by the ☰ button */
+    .menu-btn { display: none; gap: .4rem; min-width: 44px; }
+    .tip { display: none; } /* (only while the buttons are down to their icons, below) */
+    @media (max-width: 82rem) {
+      nav { position: relative; justify-content: flex-start; }
+      .menu-btn { display: inline-flex; }
+      nav ul { display: none; position: absolute; top: calc(100% + .6rem); left: 0; z-index: 1; flex-direction: column; gap: .15rem; min-width: 14rem; padding: .5rem;
+               background: rgb(6 9 20 / .96); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1rem 2.5rem rgb(0 0 0 / .5); }
+      nav.open ul { display: flex; }
+      nav ul a { display: flex; width: 100%; box-sizing: border-box; padding: 0 1rem; }
+      .menu-btn[aria-expanded='true'] { border-color: var(--ember); color: var(--text); }
+      /* and every button but Play goes down to its icon (its name stays for screen readers, and shows as a tooltip) */
+      .bar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      .menu-btn, .end .b:not(.fire) { padding-inline: .9rem; }
+      /* each icon's name, as a tooltip under it: on hover and on keyboard focus, hoverable itself, and Escape hides it */
+      .menu-btn, .end .b:not(.fire) { position: relative; }
+      .tip { display: block; position: absolute; top: calc(100% + 8px); left: 50%; translate: -50% 0; z-index: 2; padding: .4rem .65rem; border-radius: 6px;
+             background: #eef1f8; color: #060914; font: 700 .72rem/1.2 var(--body); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
+             box-shadow: 0 .4rem 1.2rem rgb(0 0 0 / .45); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .12s, visibility .12s; }
+      .tip::before { content: ''; position: absolute; inset: -9px 0 100%; } /* (a bridge over the gap, so the pointer can move onto the tip) */
+      .b:hover > .tip, .b:focus-visible > .tip { opacity: 1; visibility: visible; pointer-events: auto; }
+      :host(.tips-off) .tip, .menu-btn[aria-expanded='true'] > .tip { opacity: 0; visibility: hidden; pointer-events: none; }
+      .end > .b:nth-last-child(2) > .tip { left: auto; right: 0; translate: none; } /* (the one beside Play stays on screen) */
+    }
+    @media (hover: none) { .b:hover:not(:focus-visible) > .tip { opacity: 0; visibility: hidden; } }
+    @media (prefers-reduced-motion: reduce) { .tip { transition: none; } }
+    @media (forced-colors: active) { .tip { background: Canvas; color: CanvasText; border: 1px solid CanvasText; box-shadow: none; }
+    }
+    @media (forced-colors: active) { nav ul { border-color: CanvasText; background: Canvas; } .menu-btn[aria-expanded='true'] { border-color: Highlight; } }
+    @media (max-width: 40rem) { .brand .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .bar { gap: .5rem; } .end .b { padding-inline: .9rem; } }
     @media (forced-colors: active) { .solid .bar { background: Canvas; border-color: CanvasText; } }
   `,
-  host: { '[class.solid]': 'solid()' },
+  host: { '[class.solid]': 'solid()', '[class.tips-off]': 'tipsOff()', '(document:click)': 'clickAway($event)', '(keydown.escape)': 'tipsOff.set(true)', '(focusin)': 'tipsOff.set(false)', '(pointerover)': 'tipsOff.set(false)' },
   template: `
     <header class="bar">
       <a class="brand" routerLink="/" [fragment]="home() ? 'top' : undefined"><img src="icon-192.png" alt="" width="30" height="30"/><span class="name">Iggy’s Quest</span><span class="visually-hidden"> home</span></a>
       @if (chapters().length) {
-        <nav aria-label="Chapters"><ul>
-          @for (c of chapters(); track c.id) { <li><a [href]="'#' + c.id" (click)="jump($event, c.id)">{{ c.label }}</a></li> }
-        </ul></nav>
+        <nav aria-label="Chapters" [class.open]="menuOpen()" (keydown.escape)="closeMenu(true)" (focusout)="leftMenu($event)">
+          <button #menuBtn type="button" class="b small menu-btn" aria-controls="chapter-list" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(!menuOpen())">
+            <span aria-hidden="true">☰</span><span class="lbl">Chapters</span><span class="tip" aria-hidden="true">Chapters</span>
+          </button>
+          <ul id="chapter-list">
+            @for (c of chapters(); track c.id) { <li><a [href]="'#' + c.id" (click)="jump($event, c.id)">{{ c.label }}</a></li> }
+          </ul>
+        </nav>
       } @else { <span class="spacer"></span> }
       <div class="end">
-        <button type="button" class="b small motion-btn" [attr.aria-pressed]="calm()" (click)="toggleMotion()">
-          <span aria-hidden="true">❚❚</span><span class="lbl">Pause motion</span>
-        </button>
-        @if (music()) {
-          <button type="button" class="b small music-btn" [attr.aria-pressed]="musicOn()" (click)="toggleMusic()">
-            <span aria-hidden="true">♪</span><span class="lbl">Music</span>
-          </button>
-        }
         @if (install.available() && !install.installed()) {
-          <button type="button" class="b small install" (click)="install.install()"><span aria-hidden="true">⤓</span><span class="lbl">Install</span><span class="visually-hidden"> the game as an app</span></button>
+          <button type="button" class="b small install" (click)="install.install()"><span aria-hidden="true">⤓</span><span class="lbl">Install</span><span class="visually-hidden"> the game as an app</span><span class="tip" aria-hidden="true">Install the app</span></button>
         }
-        <a class="b small help" routerLink="/how-to-play" routerLinkActive ariaCurrentWhenActive="page"><span aria-hidden="true">?</span><span class="lbl">How to play</span></a>
-        <a class="b small ost" routerLink="/soundtrack" routerLinkActive ariaCurrentWhenActive="page"><span aria-hidden="true">♫</span><span class="lbl">Soundtrack</span></a>
+        <a class="b small help" routerLink="/how-to-play" routerLinkActive ariaCurrentWhenActive="page"><span aria-hidden="true">?</span><span class="lbl">How to play</span><span class="tip" aria-hidden="true">How to play</span></a>
+        <a class="b small ost" routerLink="/soundtrack" routerLinkActive ariaCurrentWhenActive="page"><span aria-hidden="true">♫</span><span class="lbl">Soundtrack</span><span class="tip" aria-hidden="true">Soundtrack</span></a>
         <a class="b small fire" [routerLink]="['/play', next().id]">Play<span class="visually-hidden">{{ started() ? ': continue ' + next().name : ' now' }}</span> <span class="arrow" aria-hidden="true">→</span></a>
       </div>
     </header>
+    <div class="corner">
+      @if (music()) {
+        <button type="button" class="b small music-btn" [attr.aria-pressed]="musicOn()" (click)="toggleMusic()">
+          <svg class="vol" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/>
+            @if (musicOn()) { <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/> }
+            @else { <path d="M16 9l6 6M22 9l-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/> }
+          </svg> Music
+        </button>
+      }
+      <button type="button" class="b small motion-btn" [attr.aria-pressed]="calm()" (click)="toggleMotion()">
+        <span aria-hidden="true">❚❚</span> <span class="visually-hidden">Pause </span>Motion
+      </button>
+    </div>
   `,
 })
 export class Topbar implements OnInit {
@@ -80,6 +124,12 @@ export class Topbar implements OnInit {
   protected readonly calm = computed(() => this.settings.settings().reducedMotion);
   protected readonly musicOn = computed(() => this.settings.settings().musicOn);
   protected readonly solid = signal(false);
+  /** the Chapters menu, on a bar too narrow for the chapter links */
+  protected readonly menuOpen = signal(false);
+  /** Escape hides the tooltips until the pointer or focus moves on */
+  protected readonly tipsOff = signal(false);
+  private readonly menuBtn = viewChild<ElementRef<HTMLButtonElement>>('menuBtn');
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {
     const onScroll = () => this.solid.set(scrollY > 40);
@@ -101,8 +151,24 @@ export class Topbar implements OnInit {
   protected toggleMotion() {
     this.settings.update({ reducedMotion: !this.calm() });
   }
+  /** close the Chapters menu (Escape puts focus back on its button) */
+  protected closeMenu(refocus = false) {
+    if (!this.menuOpen()) return;
+    this.menuOpen.set(false);
+    if (refocus) this.menuBtn()?.nativeElement.focus();
+  }
+  /** a click anywhere outside the menu closes it */
+  protected clickAway(e: Event) {
+    if (this.menuOpen() && !this.host.nativeElement.querySelector('nav')?.contains(e.target as Node)) this.closeMenu();
+  }
+  /** Tab out of the menu closes it */
+  protected leftMenu(e: FocusEvent) {
+    const nav = e.currentTarget as HTMLElement;
+    if (e.relatedTarget && !nav.contains(e.relatedTarget as Node)) this.closeMenu();
+  }
   /** jump to a chapter and move focus to its heading, so keyboard and screen reader users land there too */
   protected jump(e: Event, id: string) {
+    this.closeMenu();
     const el = document.getElementById(id);
     if (!el) return;
     e.preventDefault();

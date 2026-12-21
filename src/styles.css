@@ -40,6 +40,11 @@ h1[tabindex='-1']:focus-visible, h2[tabindex='-1']:focus-visible { outline: none
 kbd { border: 1px solid currentColor; border-bottom-width: 2px; border-radius: 5px; padding: 0 .4em; margin: 0 .1em; font: .85em/1.4 ui-monospace, monospace; white-space: nowrap; }
 @media (forced-colors: active) { .btn { border-color: ButtonText; } }
 .visually-hidden { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+/* Room for the Music and Pause motion buttons in the bottom-right corner of the menu pages, so it never hides the end of a page or a focused control (WCAG 2.4.11) */
+:root:has(app-topbar) { scroll-padding-bottom: 5rem; }
+:root:has(app-topbar) body { padding-bottom: 4.5rem; }
+/* and with a banner along the bottom, they sit above it */
+:root:has(.update, .consent) app-topbar .corner { bottom: 7.5rem; }
 /* Room for the "new version" banner, so it never hides the end of a page or a focused control (WCAG 2.4.11). */
 :root:has(.update, .consent) { scroll-padding-bottom: 7rem; }
 :root:has(.update, .consent) body { padding-bottom: 7rem; }
